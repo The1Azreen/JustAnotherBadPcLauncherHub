@@ -46,6 +46,8 @@ function action(g) {
 
 const state = {
   games: [],
+  /** Ids of games running now, whose sessions the hub is timing. */
+  playing: new Set(),
   warnings: [],
   filter: { kind: "all", value: null },
   search: "",
@@ -281,6 +283,7 @@ function makeCard(g) {
     cover.append(el("span", { class: `badge src-${g.source}`, text: sourceName(g.source).toUpperCase() }));
     if (g.platform !== "PC") cover.append(el("span", { class: "badge", style: "top:auto;bottom:6px", text: g.platform }));
     if (g.favorite) cover.append(el("span", { class: "fav", text: "★", "aria-label": "Favourite" }));
+    if (state.playing.has(g.id)) cover.append(el("span", { class: "playing-badge", text: "▶ PLAYING" }));
     card.append(cover, el("div", { class: "card-title", text: g.title }));
     return card;
 }
@@ -446,6 +449,42 @@ async function play(id) {
     setStatus(`⚠ ${err}`);
     alert(err);
   }
+}
+
+// ---------- Play sessions ----------
+
+const titleOf = (id) => state.games.find((g) => g.id === id)?.title ?? "Game";
+
+/** Redraws whatever shows a game's playing state or playtime. */
+function refreshPlaying(id) {
+  render();
+  if (detailsShowing === id && $("#details-dialog").open) openDetails(id);
+}
+
+function listenForSessions() {
+  const { listen } = window.__TAURI__.event;
+  listen("session-started", ({ payload: id }) => {
+    state.playing.add(id);
+    setStatus(`▶ Playing ${titleOf(id)}. The hub is timing this session.`);
+    refreshPlaying(id);
+  });
+  listen("session-ended", async ({ payload: { id, minutes } }) => {
+    const wasPlaying = state.playing.delete(id);
+    if (minutes > 0) {
+      state.sig = null;
+      setGames(await invoke("current_library"));
+      setStatus(`⏱ Played ${titleOf(id)} for ${fmtPlaytime(minutes).replace(" played", "")}. Added to its playtime.`);
+    } else if (wasPlaying) {
+      setStatus(`${titleOf(id)} closed after less than a minute.`);
+    }
+    refreshPlaying(id);
+  });
+  // Sessions already running when the page loaded (a reload during play).
+  invoke("playing_now").then((ids) => {
+    if (!ids.length) return;
+    ids.forEach((id) => state.playing.add(id));
+    render();
+  });
 }
 
 // ---------- Details dialog ----------
@@ -619,7 +658,12 @@ function openDetails(id) {
   $("#details-body").replaceChildren(
     el("div", { class: "details" },
       el("div", {}, coverBox(g),
+        state.playing.has(g.id) && el("p", { class: "stat playing-now", text: "▶ Playing now" }),
         el("p", { class: "stat", text: `⏱ ${fmtPlaytime(g.playtimeMinutes)}` }),
+        g.timedMinutes > 0 && g.source !== "custom" && g.source !== "emulator" && el("p", {
+          class: "stat muted", title: "Sessions started from the hub. Ones your launcher has already counted aren't added twice.",
+          text: `${fmtPlaytime(g.timedMinutes).replace(" played", "")} timed by the hub`,
+        }),
         g.lastPlayed && el("p", { class: "stat", text: `Last played ${fmtAgo(g.lastPlayed)}` }),
       ),
       el("div", {},
@@ -949,8 +993,7 @@ function init() {
   $("#genre").addEventListener("change", (e) => { state.genre = e.target.value; renderGrid(); });
   $("#btn-random").addEventListener("click", pickRandom);
   $("#statuses").replaceChildren(...STATUSES.map((s) => el("option", { value: s })));
-  // A timed session of a custom game ended: show its new playtime.
-  window.__TAURI__.event.listen("library-changed", async () => setGames(await invoke("current_library")));
+  listenForSessions();
 
   $("#btn-select").addEventListener("click", () => setSelecting(!state.selecting));
   $("#sel-all").addEventListener("click", selectAllVisible);

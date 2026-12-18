@@ -245,6 +245,21 @@ input[type="password"] {
   color: var(--lilith-border-color);
   text-shadow: 2px 2px 0 #000;
 }
+/* A game the hub is timing right now. */
+.playing-badge {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 2px 0;
+  text-align: center;
+  font-size: 12px;
+  letter-spacing: 1px;
+  color: var(--ink);
+  background: var(--lilith-inner-color);
+}
+.details .stat.playing-now { color: var(--lilith-inner-color); font-weight: bold; }
+.details .stat.muted { color: #b9addb; font-size: 13px; margin-top: 2px; }
 #empty {
   padding: 40px 20px;
   text-align: center;

@@ -5,8 +5,9 @@ mod launch;
 mod library;
 mod model;
 mod scanners;
+mod sessions;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -15,7 +16,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager, State};
 
-use library::{Library, Override, PlayRecord, Settings};
+use library::{Library, Override, PlayRecord, Session, Settings};
 use model::{Game, Info, Launch, Source};
 use scanners::emulators::{self, Emulator};
 
@@ -35,6 +36,8 @@ struct AppState {
     steam_rarity: Mutex<HashMap<String, HashMap<String, f32>>>,
     /// Cached lists of box art for emulated games, one file per system.
     art_dir: PathBuf,
+    /// Games started from the hub whose sessions are being timed, by id.
+    playing: Mutex<HashSet<String>>,
 }
 
 /// What a game's details page shows beyond the library list.
@@ -542,38 +545,53 @@ fn toggle_favorite(state: State<'_, AppState>, id: String) -> Result<Vec<Game>, 
 }
 
 /// Takes an id, not a path, so the page can only start games in the library.
-/// Records the launch as "last played"; for a custom game's program or an
-/// emulated game it also times the session and adds it to the game's
-/// playtime when it exits.
+/// Records the launch as "last played" and, for an installed game of any
+/// launcher, times the session: "session-started" goes to the page once the
+/// game is seen running, "session-ended" when it has closed.
 #[tauri::command]
 fn launch_game(app: tauri::AppHandle, state: State<'_, AppState>, id: String) -> Result<(), String> {
     let game = find_game(&state, &id)?;
     let child = launch::launch(&game.launch)?;
-    if game.installed {
+    if !game.installed {
+        return Ok(());
+    }
+    let start = now();
+    {
         let mut lib = state.library.lock().unwrap();
-        lib.play_log.entry(id.clone()).or_default().last_played = now();
+        lib.play_log.entry(id.clone()).or_default().last_played = start;
         lib.save(&state.library_path)?;
     }
-    if let (Some(mut child), Source::Custom | Source::Emulator) = (child, game.source) {
-        std::thread::spawn(move || {
-            let started = std::time::Instant::now();
-            let _ = child.wait();
-            let minutes = (started.elapsed().as_secs() + 30) / 60;
-            if minutes == 0 {
-                return;
-            }
-            let state = app.state::<AppState>();
-            let mut lib = state.library.lock().unwrap();
-            let record: &mut PlayRecord = lib.play_log.entry(id).or_default();
-            record.minutes += minutes;
-            record.last_played = now();
-            if lib.save(&state.library_path).is_ok() {
-                drop(lib);
-                let _ = app.emit("library-changed", ());
-            }
-        });
+    // Pressing Play again while a session runs doesn't start a second timer.
+    if state.playing.lock().unwrap().contains(&id) {
+        return Ok(());
     }
+    let Some(watch) = sessions::Watch::new(&game, child) else { return Ok(()) };
+    state.playing.lock().unwrap().insert(id.clone());
+    std::thread::spawn(move || {
+        let minutes = watch.wait(|| {
+            let _ = app.emit("session-started", &id);
+        });
+        let state = app.state::<AppState>();
+        state.playing.lock().unwrap().remove(&id);
+        let minutes = minutes.unwrap_or(0);
+        if minutes > 0 {
+            let mut lib = state.library.lock().unwrap();
+            let record: &mut PlayRecord = lib.play_log.entry(id.clone()).or_default();
+            record.sessions.push(Session { start, end: now(), minutes });
+            record.last_played = record.last_played.max(start);
+            if let Err(e) = lib.save(&state.library_path) {
+                eprintln!("could not save the session of {id}: {e}");
+            }
+        }
+        let _ = app.emit("session-ended", serde_json::json!({ "id": id, "minutes": minutes }));
+    });
     Ok(())
+}
+
+/// Ids of the games whose sessions are being timed right now.
+#[tauri::command]
+fn playing_now(state: State<'_, AppState>) -> Vec<String> {
+    state.playing.lock().unwrap().iter().cloned().collect()
 }
 
 #[tauri::command]
@@ -644,6 +662,7 @@ fn main() {
                 info_cache_path: data.join("info-cache.json"),
                 steam_rarity: Mutex::new(HashMap::new()),
                 art_dir: data.join("rom-art"),
+                playing: Mutex::new(HashSet::new()),
             });
             // Cached games may show Steam's local art before the first scan.
             allow_steam_art(app.handle());
@@ -666,6 +685,7 @@ fn main() {
             set_hidden,
             bulk_update,
             launch_game,
+            playing_now,
             open_install_dir,
             emulator_presets,
             get_emulators,

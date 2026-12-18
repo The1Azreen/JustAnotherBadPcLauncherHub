@@ -78,6 +78,9 @@ pub struct Game {
     /// Minutes played, as the launcher reports it (plus sessions the hub timed).
     #[serde(default)]
     pub playtime_minutes: u64,
+    /// Minutes the hub has timed itself, all sessions (filled in for the page).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub timed_minutes: u64,
     /// Unix seconds, from the launcher or the hub's own launches.
     #[serde(default)]
     pub last_played: Option<i64>,
@@ -171,4 +174,8 @@ mod tests {
 
 fn yes() -> bool {
     true
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }

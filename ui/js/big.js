@@ -200,7 +200,7 @@ function showInfo(g) {
   const info = bigEl("big-info");
   if (!g) return info.replaceChildren();
   const where = g.emulator ? `Plays in ${g.emulator}` : sourceName(g.source);
-  const facts = [g.platform, where, g.installed ? null : "Not installed", g.playtimeMinutes ? fmtPlaytime(g.playtimeMinutes) : null,
+  const facts = [state.playing.has(g.id) ? "▶ Playing now" : null, g.platform, where, g.installed ? null : "Not installed", g.playtimeMinutes ? fmtPlaytime(g.playtimeMinutes) : null,
     g.lastPlayed ? `Last played ${fmtAgo(g.lastPlayed)}` : null, g.status || null].filter(Boolean);
   info.replaceChildren(el("div", { class: "big-name", text: g.title }), el("div", { class: "big-facts", text: facts.join(" · ") }));
   // The focused game's cover, blurred, behind everything; set once you settle.

@@ -22,8 +22,8 @@ pub struct Library {
     /// Kept apart from the scan so they survive every rescan.
     #[serde(default)]
     pub overrides: BTreeMap<String, Override>,
-    /// Launches made from the hub, by game id: always the last-played time,
-    /// and minutes for custom games, whose sessions the hub can time.
+    /// Launches made from the hub, by game id: the last-played time and the
+    /// sessions the hub timed.
     #[serde(default)]
     pub play_log: BTreeMap<String, PlayRecord>,
     /// Emulators you set up, whose folders each rescan looks through.
@@ -34,10 +34,45 @@ pub struct Library {
 #[derive(Serialize, Deserialize, Default, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct PlayRecord {
+    /// Minutes timed before sessions were kept one by one (custom and
+    /// emulated games only), always counted.
     #[serde(default)]
     pub minutes: u64,
     #[serde(default)]
     pub last_played: i64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sessions: Vec<Session>,
+}
+
+/// One timed session of a game started from the hub.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct Session {
+    /// When Play was pressed, in Unix seconds.
+    pub start: i64,
+    /// When the game closed.
+    pub end: i64,
+    pub minutes: u64,
+}
+
+impl PlayRecord {
+    /// The minutes to add to what the launcher reports. A launcher that keeps
+    /// playtime itself (Steam, GOG Galaxy) has counted a session once its own
+    /// last-played time reaches the session's start; until its next scan
+    /// shows that, the hub adds the session so the total is right meanwhile.
+    pub fn extra_minutes(&self, launcher_minutes: u64, launcher_last_played: Option<i64>) -> u64 {
+        let unseen = |s: &&Session| match (launcher_minutes, launcher_last_played) {
+            (0, _) | (_, None) => true,
+            // A minute of slack: the launcher stamps its start a moment
+            // after the hub's Play.
+            (_, Some(seen)) => seen < s.start - 60,
+        };
+        self.minutes + self.sessions.iter().filter(unseen).map(|s| s.minutes).sum::<u64>()
+    }
+
+    /// All the minutes the hub has timed.
+    pub fn timed_minutes(&self) -> u64 {
+        self.minutes + self.sessions.iter().map(|s| s.minutes).sum::<u64>()
+    }
 }
 
 /// Changes to one game. `None` keeps what the scan found.
@@ -122,7 +157,8 @@ impl Library {
                 o.apply(g);
             }
             if let Some(r) = self.play_log.get(&g.id) {
-                g.playtime_minutes += r.minutes;
+                g.playtime_minutes += r.extra_minutes(g.playtime_minutes, g.last_played);
+                g.timed_minutes = r.timed_minutes();
                 g.last_played = g.last_played.max(Some(r.last_played));
             }
         }
@@ -177,6 +213,27 @@ pub fn load_scan_cache(path: &Path) -> Option<Vec<Game>> {
 mod tests {
     use super::*;
     use crate::model::{Launch, Source};
+
+    #[test]
+    fn a_session_counts_until_the_launcher_has_seen_it() {
+        let r = PlayRecord {
+            minutes: 0,
+            last_played: 0,
+            sessions: vec![
+                Session { start: 1_000_000, end: 1_003_600, minutes: 60 },
+                Session { start: 2_000_000, end: 2_001_800, minutes: 30 },
+            ],
+        };
+        // A launcher without playtime of its own: every session counts.
+        assert_eq!(r.extra_minutes(0, Some(2_000_100)), 90);
+        // The launcher's last play is before both: neither is in its total yet.
+        assert_eq!(r.extra_minutes(500, Some(900_000)), 90);
+        // It has seen the first (stamped a few seconds after Play), not the second.
+        assert_eq!(r.extra_minutes(560, Some(1_000_005)), 30);
+        // It has seen both.
+        assert_eq!(r.extra_minutes(590, Some(2_000_010)), 0);
+        assert_eq!(r.timed_minutes(), 90);
+    }
 
     fn game() -> Game {
         Game {

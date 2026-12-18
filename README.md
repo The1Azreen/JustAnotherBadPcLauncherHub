@@ -35,10 +35,13 @@ and the page in `ui/` is plain HTML, CSS and JavaScript (no bundler).
   found by their PARAM.SFO (RPCS3's own installed games too), and box art
   comes from the libretro thumbnail project, matched by name.
 - **Game pages**: playtime and last played (from Steam's own files, GOG
-  Galaxy, the Steam Web API, and sessions the hub times for custom and
-  emulated games),
+  Galaxy, the Steam Web API, and sessions the hub times itself),
   your completion status, genres, developer, publisher, release year, critic
   score and a description (from Galaxy, or Steam's store for Steam games).
+- **Session tracking for every launcher**: a game started from the hub is
+  timed while anything from its install folder runs, so EA, Xbox, Epic and
+  Ubisoft games get playtime too. A session a launcher already counts (Steam,
+  GOG Galaxy) isn't added twice. Its card shows ▶ PLAYING meanwhile.
 - **Achievements**: progress on each game's page, and the full list with
   icons, unlock dates and how rare each one is. Steam's come from its files
   on this PC; Xbox, EA, GOG and PlayStation ones from GOG Galaxy, for the
@@ -135,6 +138,7 @@ your PC: `cargo test print_local_scan -- --ignored --nocapture`.
 | `src-tauri/src/scanners/` | One file per launcher; `vdf.rs` reads Steam's file formats; `achievements.rs` reads unlocks |
 | `src-tauri/src/library.rs` | Loads and saves `library.json` |
 | `src-tauri/src/launch.rs` | Starts programs and opens launcher links |
+| `src-tauri/src/sessions.rs` | Times play sessions by watching the game's folder |
 
 ## Adding a launcher
 
