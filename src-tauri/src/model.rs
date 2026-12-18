@@ -57,6 +57,9 @@ pub struct Game {
     /// Cover images to try in order: https URLs or absolute local paths.
     #[serde(default)]
     pub covers: Vec<String>,
+    /// Wide banner candidates, best first, like `covers`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub banners: Vec<String>,
     #[serde(default)]
     pub notes: String,
     /// False for games you own but have not installed; their `launch` then

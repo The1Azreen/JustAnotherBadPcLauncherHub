@@ -41,6 +41,7 @@ pub fn scan() -> Result<Vec<Game>, String> {
             install_dir: Some(dir.to_string_lossy().to_string()),
             launch: Launch::Uri { uri: format!("uplay://launch/{id}/0") },
             covers: galaxy.covers.get(&release).cloned().into_iter().collect(),
+            banners: galaxy.banners.get(&release).cloned().into_iter().collect(),
             playtime_minutes: galaxy.details(&release).0,
             last_played: galaxy.details(&release).1,
             info: galaxy.details(&release).2,

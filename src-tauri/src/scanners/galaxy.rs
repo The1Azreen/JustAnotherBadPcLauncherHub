@@ -17,6 +17,7 @@ use crate::model::{parse_utc, year_of, Game, Info, Launch, Source};
 pub struct Galaxy {
     /// releaseKey -> portrait cover URL
     pub covers: HashMap<String, String>,
+    pub banners: HashMap<String, String>,
     /// releaseKey -> title
     pub titles: HashMap<String, String>,
     /// releaseKey -> (minutes played, last played as Unix seconds)
@@ -42,6 +43,8 @@ pub fn load(prefix: &str) -> Galaxy {
 struct Images {
     #[serde(rename = "verticalCover")]
     vertical_cover: Option<String>,
+    /// A wide banner Galaxy shows behind a game's page.
+    background: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -78,8 +81,13 @@ fn read(prefix: &str) -> Result<Galaxy, rusqlite::Error> {
         }
         match kind.as_str() {
             "originalImages" => {
-                if let Ok(Images { vertical_cover: Some(url) }) = serde_json::from_str(&value) {
-                    out.covers.insert(key, url);
+                if let Ok(images) = serde_json::from_str::<Images>(&value) {
+                    if let Some(url) = images.background {
+                        out.banners.insert(key.clone(), url);
+                    }
+                    if let Some(url) = images.vertical_cover {
+                        out.covers.insert(key, url);
+                    }
                 }
             }
             "title" => {
@@ -173,9 +181,9 @@ fn read_owned(path: &std::path::Path) -> Result<Vec<super::Owned>, rusqlite::Err
         let Some(title) = title.and_then(|t| serde_json::from_str::<Title>(&t).ok()).map(|t| t.title) else {
             continue;
         };
-        let cover = images
-            .and_then(|i| serde_json::from_str::<Images>(&i).ok())
-            .and_then(|i| i.vertical_cover);
+        let images = images.and_then(|i| serde_json::from_str::<Images>(&i).ok());
+        let cover = images.as_ref().and_then(|i| i.vertical_cover.clone());
+        let banner = images.and_then(|i| i.background);
         let (source, id, platform, launch) = classify(&key);
         // Galaxy shows one entry per game and groups the other stores' copies
         // under it; their ids let an installed copy from any store replace it.
@@ -191,6 +199,7 @@ fn read_owned(path: &std::path::Path) -> Result<Vec<super::Owned>, rusqlite::Err
             install_dir: None,
             launch,
             covers: cover.into_iter().collect(),
+            banners: banner.into_iter().collect(),
             notes: String::new(),
             installed: false,
             also_on: Vec::new(),

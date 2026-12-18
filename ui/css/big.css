@@ -23,6 +23,7 @@ body.big-mode > :not(#big) { visibility: hidden; }
   opacity: 0.28;
   transition: background-image 300ms;
 }
+#big-backdrop.banner { filter: blur(6px) saturate(1.1); opacity: 0.4; inset: -20px; }
 
 /* ---------- Top: tabs ---------- */
 

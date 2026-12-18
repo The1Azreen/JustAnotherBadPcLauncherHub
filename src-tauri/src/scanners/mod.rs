@@ -124,6 +124,8 @@ fn merge_owned(games: &mut Vec<Game>, owned: Vec<Owned>) {
                 let at = if existing.source == crate::model::Source::Xbox { 0 } else { existing.covers.len() };
                 let new: Vec<String> = game.covers.into_iter().filter(|c| !existing.covers.contains(c)).collect();
                 existing.covers.splice(at..at, new);
+                let banners: Vec<String> = game.banners.into_iter().filter(|b| !existing.banners.contains(b)).collect();
+                existing.banners.extend(banners);
             }
             None => {
                 index.insert(game.id.clone(), games.len());

@@ -128,6 +128,35 @@
     </div>
   </dialog>
 
+  <!-- Choosing a game's cover or banner -->
+  <dialog class="window" id="art-dialog">
+    <div class="title"><span id="art-heading">Art</span></div>
+    <div class="content art-body">
+      <div class="art-top">
+        <div class="art-tabs" role="tablist">
+          <button class="button" role="tab" id="art-tab-cover" data-kind="cover">Cover</button>
+          <button class="button" role="tab" id="art-tab-banner" data-kind="banner">Banner</button>
+        </div>
+        <span class="spacer"></span>
+        <button class="button" id="art-file">Use a file...</button>
+        <button class="button" id="art-reset" title="Go back to the art your launcher provides">Launcher's art</button>
+      </div>
+      <div class="art-current"><span class="art-label">Now</span><div id="art-now"></div></div>
+      <form class="art-search" id="art-search" autocomplete="off">
+        <input type="search" id="art-term" placeholder="Search SteamGridDB..." aria-label="Search SteamGridDB">
+        <button class="button" type="submit">Search</button>
+      </form>
+      <div class="chips art-games" id="art-games"></div>
+      <p class="error" id="art-error" hidden></p>
+      <div class="art-grid" id="art-grid" role="list"></div>
+      <div class="buttons">
+        <span class="hint art-credit">Art from <span class="art-site">SteamGridDB</span>, made by its community.</span>
+        <span class="spacer"></span>
+        <button class="button" id="art-close">Done</button>
+      </div>
+    </div>
+  </dialog>
+
   <!-- Naming a collection -->
   <dialog class="window" id="name-dialog">
     <div class="title"><span id="name-heading">New collection</span></div>
@@ -232,6 +261,14 @@
         <label for="a-steam-profile">Profile</label>
         <input type="text" id="a-steam-profile" placeholder="SteamID64, profile link, or custom URL name">
         <p class="hint">Lists every Steam game you own. The key is saved only on this PC, in the app's library file.</p>
+
+        <p class="subtitle" style="grid-column:1/-1">SteamGridDB</p>
+        <label for="a-sgdb-key">API key</label>
+        <div class="row">
+          <input type="password" id="a-sgdb-key" placeholder="32 characters">
+          <button type="button" class="button" id="sgdb-key-page">Get a key...</button>
+        </div>
+        <p class="hint" style="grid-column:1/-1">Lets you pick covers and banners from SteamGridDB's community art, under Art... on a game's page. A free account gives you a key.</p>
 
         <div class="buttons">
           <button type="button" class="button" id="accounts-cancel">Cancel</button>

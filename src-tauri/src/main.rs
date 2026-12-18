@@ -1,6 +1,7 @@
 // No console window behind the app in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod art;
 mod history;
 mod launch;
 mod library;
@@ -282,6 +283,7 @@ fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<(), S
         use_galaxy: settings.use_galaxy,
         steam_api_key: settings.steam_api_key.trim().to_string(),
         steam_profile: settings.steam_profile.trim().to_string(),
+        steamgriddb_key: settings.steamgriddb_key.trim().to_string(),
     };
     lib.save(&state.library_path)
 }
@@ -291,6 +293,92 @@ fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<(), S
 #[tauri::command]
 fn open_steam_key_page() -> Result<(), String> {
     launch::open_with_shell("https://steamcommunity.com/dev/apikey")
+}
+
+/// Opens SteamGridDB's API key page in the browser (a fixed address).
+#[tauri::command]
+fn open_sgdb_key_page() -> Result<(), String> {
+    launch::open_with_shell("https://www.steamgriddb.com/profile/preferences/api")
+}
+
+// ---------- Art ----------
+
+/// SteamGridDB games matching a game in the library.
+#[derive(Serialize)]
+struct ArtSearch {
+    /// What was searched for, for the search box.
+    term: String,
+    games: Vec<art::ArtGame>,
+}
+
+/// Finds a game on SteamGridDB: by `term` if given, else by Steam app id
+/// (for Steam games) and the game's title.
+#[tauri::command]
+async fn art_search(state: State<'_, AppState>, id: String, term: Option<String>) -> Result<ArtSearch, String> {
+    let game = find_game(&state, &id)?;
+    let key = state.library.lock().unwrap().settings.steamgriddb_key.clone();
+    let term = term.map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).unwrap_or_else(|| game.title.clone());
+    let appid = id.strip_prefix("steam:").map(str::to_string);
+    let searched = term.clone();
+    let games = tauri::async_runtime::spawn_blocking(move || -> Result<Vec<art::ArtGame>, String> {
+        let client = art::Client::new(&key)?;
+        let mut games: Vec<art::ArtGame> = appid.and_then(|a| client.by_steam_app(&a)).into_iter().collect();
+        for g in client.search(&searched)? {
+            if !games.iter().any(|x| x.id == g.id) {
+                games.push(g);
+            }
+        }
+        Ok(games)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    Ok(ArtSearch { term, games })
+}
+
+/// The covers or banners SteamGridDB has for one of its games.
+#[tauri::command]
+async fn art_images(state: State<'_, AppState>, game_id: u64, kind: art::Kind) -> Result<Vec<art::ArtImage>, String> {
+    let key = state.library.lock().unwrap().settings.steamgriddb_key.clone();
+    tauri::async_runtime::spawn_blocking(move || art::Client::new(&key)?.images(game_id, kind))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Sets a game's cover or banner to an image URL or a local file (copied
+/// into the covers folder), or with `None` goes back to the launcher's.
+#[tauri::command]
+fn set_art(state: State<'_, AppState>, id: String, kind: art::Kind, image: Option<String>) -> Result<Vec<Game>, String> {
+    let image = match image.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(i) => import_cover(&state.covers_dir, i)?,
+        None => None,
+    };
+    {
+        let mut lib = state.library.lock().unwrap();
+        let old = if let Some(g) = lib.custom.iter_mut().find(|g| g.id == id) {
+            let list = match kind {
+                art::Kind::Cover => &mut g.covers,
+                art::Kind::Banner => &mut g.banners,
+            };
+            std::mem::replace(list, image.into_iter().collect())
+        } else {
+            original_game(&state, &lib, &id)?;
+            let entry = lib.overrides.entry(id.clone()).or_default();
+            let slot = match kind {
+                art::Kind::Cover => &mut entry.cover,
+                art::Kind::Banner => &mut entry.banner,
+            };
+            let old = std::mem::replace(slot, image).into_iter().collect::<Vec<_>>();
+            if entry.is_empty() {
+                lib.overrides.remove(&id);
+            }
+            old
+        };
+        for o in &old {
+            remove_cover_if_unused(&state.covers_dir, &lib, o);
+        }
+        lib.save(&state.library_path)?;
+    }
+    Ok(all_games(&state))
 }
 
 /// Known emulators, so picking one's program fills in the rest of the form.
@@ -388,6 +476,8 @@ fn save_custom_game(state: State<'_, AppState>, input: CustomInput) -> Result<Ve
                     .iter_mut()
                     .find(|g| &g.id == id)
                     .ok_or("That custom game no longer exists.")?;
+                let mut game = game;
+                game.banners = slot.banners.clone(); // set from the art picker, not this form
                 let old = std::mem::replace(slot, game);
                 for cover in &old.covers {
                     remove_cover_if_unused(&state.covers_dir, &lib, cover);
@@ -408,7 +498,7 @@ fn delete_custom_game(state: State<'_, AppState>, id: String) -> Result<Vec<Game
         let removed = lib.custom.remove(pos);
         lib.favorites.remove(&id);
         lib.overrides.remove(&id);
-        for cover in &removed.covers {
+        for cover in removed.covers.iter().chain(&removed.banners) {
             remove_cover_if_unused(&state.covers_dir, &lib, cover);
         }
         lib.save(&state.library_path)?;
@@ -470,8 +560,8 @@ fn reset_override(state: State<'_, AppState>, id: String) -> Result<Vec<Game>, S
             } else {
                 lib.overrides.insert(id.clone(), kept);
             }
-            if let Some(cover) = o.cover {
-                remove_cover_if_unused(&state.covers_dir, &lib, &cover);
+            for image in o.cover.iter().chain(&o.banner) {
+                remove_cover_if_unused(&state.covers_dir, &lib, image);
             }
             lib.save(&state.library_path)?;
         }
@@ -843,6 +933,10 @@ fn main() {
             playing_now,
             playtime_history,
             check_update,
+            open_sgdb_key_page,
+            art_search,
+            art_images,
+            set_art,
             install_update,
             list_collections,
             create_collection,

@@ -477,3 +477,58 @@ form.edit [hidden], .content [hidden] { display: none; }
 }
 #update-progress { display: block; width: 100%; height: 14px; margin: 0 0 12px; accent-color: #22A9CC; }
 #update-progress[hidden] { display: none; }
+
+/* ---------- Banners and the art picker ---------- */
+
+.details-banner {
+  position: relative;
+  height: 170px;
+  margin: -4px -4px 14px;
+  overflow: hidden;
+  background: var(--lilith-window-text-back);
+}
+.details-banner img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.details-banner::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, transparent 55%, var(--lilith-inactive-color));
+}
+#art-dialog { max-width: min(900px, 94vw); }
+.art-body { width: min(860px, 88vw); box-sizing: border-box; }
+.art-top { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
+.art-top .spacer { flex: 1; }
+.art-tabs { display: flex; gap: 4px; }
+.art-current { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; }
+.art-label { color: var(--lilith-username-color); font-size: 15px; }
+#art-now { height: 120px; display: flex; align-items: center; }
+#art-now img { height: 120px; max-width: 520px; object-fit: cover; border: 2px solid var(--lilith-border-color); }
+#art-now .muted { font-size: 14px; }
+.art-search { display: flex; gap: 6px; margin: 0 0 8px; }
+.art-search input { flex: 1; }
+.art-games { margin: 0 0 10px; min-height: 0; }
+.art-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 10px;
+  max-height: 46vh;
+  overflow: auto;
+  padding: 2px;
+  margin: 0 0 12px;
+}
+.art-grid.banners { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.art-pick {
+  padding: 0;
+  border: 2px solid var(--lilith-outer-color);
+  background: var(--lilith-window-text-back);
+  cursor: var(--cursor-click);
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+}
+.art-grid.banners .art-pick { aspect-ratio: 96 / 31; }
+.art-pick img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.art-pick:hover, .art-pick:focus-visible { border-color: var(--lilith-inner-color); outline: none; }
+.art-pick.chosen { border-color: var(--lilith-border-color); box-shadow: 0 0 0 2px var(--lilith-border-color); }
+.art-grid > p { grid-column: 1 / -1; margin: 6px 0; }
+.art-credit { font-size: 13px; }
+.art-site { color: var(--lilith-inner-color); }

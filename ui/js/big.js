@@ -207,11 +207,30 @@ function showInfo(g) {
   const facts = [state.playing.has(g.id) ? "▶ Playing now" : null, g.platform, where, g.installed ? null : "Not installed", g.playtimeMinutes ? fmtPlaytime(g.playtimeMinutes) : null,
     g.lastPlayed ? `Last played ${fmtAgo(g.lastPlayed)}` : null, g.status || null].filter(Boolean);
   info.replaceChildren(el("div", { class: "big-name", text: g.title }), el("div", { class: "big-facts", text: facts.join(" · ") }));
-  // The focused game's cover, blurred, behind everything; set once you settle.
+  // Behind everything, once you settle: the game's banner, softly blurred,
+  // or else its cover, blurred heavily.
   clearTimeout(backdropTimer);
   backdropTimer = setTimeout(() => {
-    const img = bigEl("big-grid").children[big.focus]?.querySelector("img");
-    bigEl("big-backdrop").style.backgroundImage = img?.complete && img.naturalWidth ? `url("${img.src}")` : "none";
+    const backdrop = bigEl("big-backdrop");
+    const useCover = () => {
+      const img = bigEl("big-grid").children[big.focus]?.querySelector("img");
+      backdrop.classList.remove("banner");
+      backdrop.style.backgroundImage = img?.complete && img.naturalWidth ? `url("${img.src}")` : "none";
+    };
+    const banners = [...(g.banners || [])];
+    const tryBanner = () => {
+      const next = banners.shift();
+      if (!next) return useCover();
+      const probe = new Image();
+      probe.onload = () => {
+        if (big.list[big.focus]?.id !== g.id) return;
+        backdrop.classList.add("banner");
+        backdrop.style.backgroundImage = `url("${probe.src}")`;
+      };
+      probe.onerror = tryBanner;
+      probe.src = coverSrc(next);
+    };
+    tryBanner();
   }, 180);
 }
 

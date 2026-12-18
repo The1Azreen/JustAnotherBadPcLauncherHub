@@ -94,6 +94,7 @@ fn read_manifest(path: &Path, steamapps: &Path, root: &Path) -> Option<Game> {
         install_dir,
         launch: Launch::Uri { uri: format!("steam://rungameid/{appid}") },
         covers: covers(Some(root), &appid),
+        banners: banners(Some(root), &appid),
         notes: String::new(),
         installed: true,
         also_on: Vec::new(),
@@ -123,6 +124,32 @@ pub(super) fn covers(root: Option<&Path>, appid: &str) -> Vec<String> {
     covers.push(format!("{cdn}/library_600x900.jpg"));
     covers.push(format!("{cdn}/header.jpg"));
     covers
+}
+
+/// Banner candidates for an app: Steam's cached library hero, then its CDN.
+pub(super) fn banners(root: Option<&Path>, appid: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    if let Some(root) = root {
+        let cache = root.join("appcache").join("librarycache");
+        let flat = cache.join(format!("{appid}_library_hero.jpg"));
+        if flat.is_file() {
+            out.push(flat.to_string_lossy().to_string());
+        }
+        let mut dirs = vec![cache.join(appid)];
+        while let Some(dir) = dirs.pop() {
+            let Ok(entries) = fs::read_dir(&dir) else { continue };
+            for e in entries.flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    dirs.push(p);
+                } else if p.file_name().is_some_and(|n| n == "library_hero.jpg") {
+                    out.push(p.to_string_lossy().to_string());
+                }
+            }
+        }
+    }
+    out.push(format!("https://shared.steamstatic.com/store_item_assets/steam/apps/{appid}/library_hero.jpg"));
+    out
 }
 
 /// The cover art Steam has already downloaded. Older clients keep

@@ -134,6 +134,23 @@ function coverBox(game) {
   return box;
 }
 
+/** A game's banner, trying each candidate; removes itself if none loads. */
+function bannerBox(game) {
+  if (!game.banners?.length) return null;
+  const box = el("div", { class: "details-banner" });
+  const candidates = [...game.banners];
+  const tryNext = () => {
+    const next = candidates.shift();
+    if (!next) return box.remove();
+    const img = el("img", { alt: "", draggable: "false" });
+    img.addEventListener("error", tryNext, { once: true });
+    img.src = coverSrc(next);
+    box.replaceChildren(img);
+  };
+  tryNext();
+  return box;
+}
+
 // ---------- Sidebar ----------
 
 function renderFilters() {
@@ -819,6 +836,7 @@ function openDetails(id) {
       onclick: () => invoke("open_install_dir", { id: g.id }).catch((e) => alert(e)),
     }),
     el("span", { class: "spacer" }),
+    el("button", { class: "button", text: "Art...", title: "Choose a cover or banner", onclick: () => openArt(g.id) }),
     el("button", { class: "button", text: "Edit", onclick: () => { close(); openEditor(g); } }),
     g.customized && g.source !== "custom" && el("button", {
       class: "button", text: "Reset", title: "Undo your edits and use the launcher's details again",
@@ -863,6 +881,7 @@ function openDetails(id) {
   const description = el("p", { class: "description muted", text: "Loading the description..." });
 
   $("#details-body").replaceChildren(
+    ...[bannerBox(g)].filter(Boolean),
     el("div", { class: "details" },
       el("div", {}, coverBox(g),
         state.playing.has(g.id) && el("p", { class: "stat playing-now", text: "▶ Playing now" }),
@@ -1004,6 +1023,154 @@ async function pickFile(input, filters) {
   if (typeof path === "string") input.value = path;
 }
 
+// ---------- Art picker ----------
+
+/** The art dialog's state: which game, cover or banner, and what's loaded. */
+const art = { id: null, kind: "cover", games: [], gameId: null, images: new Map(), token: 0, hasKey: false };
+
+const artGame = () => state.games.find((g) => g.id === art.id);
+
+async function openArt(id) {
+  art.id = id;
+  art.games = [];
+  art.gameId = null;
+  art.images.clear();
+  const g = artGame();
+  $("#art-heading").textContent = `Art for ${g.title}`;
+  $("#art-term").value = g.title;
+  $("#art-error").hidden = true;
+  $("#art-games").replaceChildren();
+  art.hasKey = !!(await invoke("get_settings")).steamgriddbKey;
+  $("#art-search").hidden = !art.hasKey;
+  showArtKind(art.kind);
+  $("#art-dialog").showModal();
+  if (art.hasKey) searchArt(null);
+  else showNoKey();
+}
+
+function showNoKey() {
+  $("#art-grid").replaceChildren(el("p", { class: "muted" },
+    "To browse community covers and banners, add a free SteamGridDB API key. ",
+    el("button", { class: "button", text: "Add a key...", onclick: () => { $("#art-dialog").close(); openAccounts(); } }),
+    " You can still use an image file of your own.",
+  ));
+}
+
+function showArtKind(kind) {
+  art.kind = kind;
+  for (const k of ["cover", "banner"]) {
+    const tab = $(`#art-tab-${k}`);
+    tab.classList.toggle("primary", k === kind);
+    tab.setAttribute("aria-selected", String(k === kind));
+  }
+  $("#art-grid").classList.toggle("banners", kind === "banner");
+  showArtNow();
+  if (art.gameId) loadArtImages();
+}
+
+/** The current cover or banner, as the library shows it. */
+function showArtNow() {
+  const g = artGame();
+  const list = art.kind === "cover" ? g.covers : g.banners || [];
+  const box = $("#art-now");
+  if (!list.length) {
+    box.replaceChildren(el("span", { class: "muted", text: art.kind === "cover" ? "No cover" : "No banner yet" }));
+    return;
+  }
+  box.replaceChildren(art.kind === "cover" ? coverBox(g) : bannerBox(g) || el("span", { class: "muted", text: "No banner yet" }));
+  box.querySelectorAll(".cover, .details-banner").forEach((n) => { n.className = ""; });
+}
+
+async function searchArt(term) {
+  const token = ++art.token;
+  $("#art-error").hidden = true;
+  $("#art-grid").replaceChildren(el("p", { class: "muted", text: "Searching SteamGridDB..." }));
+  try {
+    const found = await invoke("art_search", { id: art.id, term });
+    if (token !== art.token) return;
+    art.games = found.games;
+    renderArtGames();
+    if (art.games.length) chooseArtGame(art.games[0].id);
+    else $("#art-grid").replaceChildren(el("p", { class: "muted", text: `Nothing on SteamGridDB matches "${found.term}". Try another name.` }));
+  } catch (err) {
+    if (token === art.token) showArtError(err);
+  }
+}
+
+function renderArtGames() {
+  const year = (t) => (t ? ` (${new Date(t * 1000).getFullYear()})` : "");
+  $("#art-games").replaceChildren(...art.games.slice(0, 8).map((x) => el("button", {
+    class: "chip" + (x.id === art.gameId ? " in" : ""), text: x.name + year(x.releaseDate ?? x.release_date),
+    onclick: () => chooseArtGame(x.id),
+  })));
+}
+
+function chooseArtGame(gameId) {
+  art.gameId = gameId;
+  renderArtGames();
+  loadArtImages();
+}
+
+async function loadArtImages() {
+  const key = `${art.gameId}:${art.kind}`;
+  const token = ++art.token;
+  const grid = $("#art-grid");
+  let images = art.images.get(key);
+  if (!images) {
+    grid.replaceChildren(el("p", { class: "muted", text: "Loading..." }));
+    try {
+      images = await invoke("art_images", { gameId: art.gameId, kind: art.kind });
+    } catch (err) {
+      if (token === art.token) showArtError(err);
+      return;
+    }
+    art.images.set(key, images);
+  }
+  if (token !== art.token) return;
+  $("#art-error").hidden = true;
+  if (!images.length) {
+    grid.replaceChildren(el("p", { class: "muted", text: `SteamGridDB has no ${art.kind === "cover" ? "portrait covers" : "banners"} for this game yet.` }));
+    return;
+  }
+  const current = artGame()[art.kind === "cover" ? "covers" : "banners"]?.[0];
+  grid.replaceChildren(...images.map((img) => el("button", {
+    class: "art-pick" + (img.url === current ? " chosen" : ""), role: "listitem",
+    title: `${img.width}×${img.height}${img.author ? ` by ${img.author.name}` : ""}`,
+    onclick: () => useArt(img.url),
+  }, el("img", { src: img.thumb, alt: "", loading: "lazy", draggable: "false" }))));
+}
+
+function showArtError(err) {
+  $("#art-grid").replaceChildren();
+  $("#art-error").textContent = String(err);
+  $("#art-error").hidden = false;
+}
+
+/** Sets the cover or banner to a URL or file; `null` goes back to the launcher's. */
+async function useArt(image) {
+  try {
+    await update("set_art", { id: art.id, kind: art.kind, image });
+  } catch (err) {
+    return showArtError(err);
+  }
+  const g = artGame();
+  const what = art.kind === "cover" ? "cover" : "banner";
+  setStatus(image ? `New ${what} for ${g.title}.` : `${g.title} has its launcher's ${what} again.`);
+  showArtNow();
+  $("#art-grid").querySelectorAll(".art-pick").forEach((b) => b.classList.remove("chosen"));
+  if (image && /^https?:/.test(image)) {
+    const images = art.images.get(`${art.gameId}:${art.kind}`) || [];
+    const i = images.findIndex((x) => x.url === image);
+    $("#art-grid").children[i]?.classList.add("chosen");
+  }
+  if (detailsShowing === art.id && $("#details-dialog").open) openDetails(art.id);
+}
+
+async function useArtFile() {
+  const path = await dialogApi.open({ multiple: false, directory: false, filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp", "gif", "bmp"] }] });
+  if (typeof path === "string") useArt(path);
+}
+
 // ---------- Accounts dialog ----------
 
 async function openAccounts() {
@@ -1011,6 +1178,7 @@ async function openAccounts() {
   $("#a-galaxy").checked = s.useGalaxy;
   $("#a-steam-key").value = s.steamApiKey;
   $("#a-steam-profile").value = s.steamProfile;
+  $("#a-sgdb-key").value = s.steamgriddbKey;
   $("#accounts-error").hidden = true;
   $("#accounts-dialog").showModal();
 }
@@ -1021,6 +1189,7 @@ async function saveAccounts(e) {
     useGalaxy: $("#a-galaxy").checked,
     steamApiKey: $("#a-steam-key").value.trim(),
     steamProfile: $("#a-steam-profile").value.trim(),
+    steamgriddbKey: $("#a-sgdb-key").value.trim(),
   };
   const err = $("#accounts-error");
   if (!!settings.steamApiKey !== !!settings.steamProfile) {
@@ -1191,6 +1360,16 @@ function init() {
   $("#accounts-form").addEventListener("submit", saveAccounts);
   $("#accounts-cancel").addEventListener("click", () => $("#accounts-dialog").close());
   $("#steam-key-page").addEventListener("click", () => invoke("open_steam_key_page"));
+  $("#sgdb-key-page").addEventListener("click", () => invoke("open_sgdb_key_page"));
+  $("#art-tab-cover").addEventListener("click", () => showArtKind("cover"));
+  $("#art-tab-banner").addEventListener("click", () => showArtKind("banner"));
+  $("#art-file").addEventListener("click", useArtFile);
+  $("#art-reset").addEventListener("click", () => useArt(null));
+  $("#art-close").addEventListener("click", () => $("#art-dialog").close());
+  $("#art-search").addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (art.hasKey) searchArt($("#art-term").value.trim());
+  });
   $("#btn-emulators").addEventListener("click", openEmulators);
   $("#emu-add").addEventListener("click", () => editEmulator());
   $("#emu-close").addEventListener("click", closeEmulators);

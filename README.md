@@ -51,6 +51,11 @@ that isn't.
   Galaxy, the Steam Web API, and sessions the hub times itself),
   your completion status, genres, developer, publisher, release year, critic
   score and a description (from Galaxy, or Steam's store for Steam games).
+- **Covers and banners**: game pages open with a wide banner (Steam's and
+  GOG Galaxy's own art, for almost every game). **Art...** on a game's page
+  picks another cover or banner from [SteamGridDB](https://www.steamgriddb.com)'s
+  community art (add a free API key under **Accounts**) or from an image file.
+  Fullscreen mode shows the banner behind the grid.
 - **Session tracking for every launcher**: a game started from the hub is
   timed while anything from its install folder runs, so EA, Xbox, Epic and
   Ubisoft games get playtime too. A session a launcher already counts (Steam,
@@ -81,9 +86,9 @@ that isn't.
 
 ## Screenshots
 
-**Game pages** show playtime, last played, your status, facts, genres and a description.
+**Game pages** show a banner, playtime, last played, your status, collections, facts, genres and a description.
 
-![Details of a game: playtime, status, developer, publisher, critic score and description](docs/screenshots/details.jpg)
+![Details of Halo: The Master Chief Collection: a banner, playtime, status, developer, publisher, critic score, description and achievements](docs/screenshots/details.jpg)
 
 **Achievements** open from a game's page: unlocked first, newest first, with how many players have each.
 
@@ -184,6 +189,7 @@ installed copies can't be sent updates.
 | `src-tauri/src/library.rs` | Loads and saves `library.json` |
 | `src-tauri/src/launch.rs` | Starts programs and opens launcher links |
 | `src-tauri/src/sessions.rs` | Times play sessions by watching the game's folder |
+| `src-tauri/src/art.rs` | Finds covers and banners on SteamGridDB |
 | `src-tauri/src/history.rs` | Keeps the playtime history behind playtime over time |
 
 ## Adding a launcher

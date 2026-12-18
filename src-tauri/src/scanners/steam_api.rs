@@ -192,6 +192,7 @@ pub fn owned(key: &str, profile: &str, steam_root: Option<&Path>) -> Result<Vec<
                 install_dir: None,
                 launch: Launch::Uri { uri: format!("steam://install/{appid}") },
                 covers: super::steam::covers(steam_root, &appid),
+                banners: super::steam::banners(steam_root, &appid),
                 notes: String::new(),
                 installed: false,
                 also_on: Vec::new(),

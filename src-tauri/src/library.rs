@@ -100,6 +100,9 @@ pub struct Override {
     /// An https URL or a file in the app's covers folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cover: Option<String>,
+    /// A wide banner: an https URL or a file in the app's covers folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub banner: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notes: Option<String>,
     /// Your completion status. Not an "edit": Reset leaves it alone.
@@ -109,7 +112,11 @@ pub struct Override {
 
 impl Override {
     pub fn has_edits(&self) -> bool {
-        self.title.is_some() || self.platform.is_some() || self.cover.is_some() || self.notes.is_some()
+        self.title.is_some()
+            || self.platform.is_some()
+            || self.cover.is_some()
+            || self.banner.is_some()
+            || self.notes.is_some()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -128,6 +135,9 @@ impl Override {
         }
         if let Some(c) = &self.cover {
             game.covers.insert(0, c.clone());
+        }
+        if let Some(b) = &self.banner {
+            game.banners.insert(0, b.clone());
         }
         game.hidden = self.hidden;
         game.status = self.status.clone().unwrap_or_default();
@@ -148,11 +158,14 @@ pub struct Settings {
     /// SteamID64, profile link or custom URL name.
     #[serde(default)]
     pub steam_profile: String,
+    /// SteamGridDB API key, for browsing covers and banners.
+    #[serde(default)]
+    pub steamgriddb_key: String,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { use_galaxy: true, steam_api_key: String::new(), steam_profile: String::new() }
+        Settings { use_galaxy: true, steam_api_key: String::new(), steam_profile: String::new(), steamgriddb_key: String::new() }
     }
 }
 
@@ -226,10 +239,11 @@ impl Library {
         Ok(name.to_string())
     }
 
-    /// Whether any custom game or override still uses this cover.
+    /// Whether any custom game or override still uses this image, as a
+    /// cover or a banner.
     pub fn cover_in_use(&self, cover: &str) -> bool {
-        self.custom.iter().any(|g| g.covers.iter().any(|c| c == cover))
-            || self.overrides.values().any(|o| o.cover.as_deref() == Some(cover))
+        self.custom.iter().any(|g| g.covers.iter().chain(&g.banners).any(|c| c == cover))
+            || self.overrides.values().any(|o| o.cover.as_deref() == Some(cover) || o.banner.as_deref() == Some(cover))
     }
 
     /// Loads the library. A file that cannot be parsed is moved aside to
