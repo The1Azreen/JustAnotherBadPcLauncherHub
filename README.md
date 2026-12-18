@@ -6,6 +6,8 @@ One library for every PC launcher, plus your console games, themed after
 Built with [Tauri 2](https://tauri.app): Rust does the scanning and launching,
 and the page in `ui/` is plain HTML, CSS and JavaScript (no bundler).
 
+![The library: Steam, Epic, GOG, Ubisoft, PlayStation and emulated games together, with a Continue playing row](docs/screenshots/library.jpg)
+
 ## What it does
 
 - **Scans Steam, Epic, GOG and Ubisoft Connect** for installed games, with
@@ -22,8 +24,17 @@ and the page in `ui/` is plain HTML, CSS and JavaScript (no bundler).
 - **Custom entries** for anything else: an emulator with arguments, any .exe,
   a launcher link, or nothing at all (a catalogue entry for a PS5 or Switch
   game you own). Each can have its own cover image, platform and notes.
+- **Emulators** (under **Emulators...**): set each one up once with its
+  program and ROM folders, and every rescan lists the games in them. Known
+  emulators (DuckStation, PCSX2, RPCS3, shadPS4, PPSSPP, Dolphin, Cemu,
+  Ryujinx, Azahar, melonDS, mGBA, Flycast, RetroArch per system and more)
+  fill in their own command line and file types. Tracks a .cue, .gdi or .m3u
+  lists are not shown as separate games, PS3/PS4 games kept as folders are
+  found by their PARAM.SFO (RPCS3's own installed games too), and box art
+  comes from the libretro thumbnail project, matched by name.
 - **Game pages**: playtime and last played (from Steam's own files, GOG
-  Galaxy, the Steam Web API, and sessions the hub times for custom games),
+  Galaxy, the Steam Web API, and sessions the hub times for custom and
+  emulated games),
   your completion status, genres, developer, publisher, release year, critic
   score and a description (from Galaxy, or Steam's store for Steam games).
 - A **Continue playing** row, a 🎲 random pick, and sorting by recently
@@ -31,6 +42,26 @@ and the page in `ui/` is plain HTML, CSS and JavaScript (no bundler).
 - Favourites, search, filters by launcher, platform, status or genre, and
   multi-select for changing many games at once.
 - Double-click a cover to play; single-click for details.
+
+## Screenshots
+
+**Game pages** show playtime, last played, your status, facts, genres and a description.
+
+![Details of a game: playtime, status, developer, publisher, critic score and description](docs/screenshots/details.jpg)
+
+**Emulated games** get box art from the libretro thumbnail project.
+
+![N64 games from a ROM folder, each with its box art](docs/screenshots/emulated.jpg)
+
+**Emulators** are set up once; known ones fill in their own command line and file types.
+
+| Your emulators | Setting one up |
+| --- | --- |
+| ![The Emulators dialog listing Dolphin, melonDS, RetroArch, RPCS3 and Flycast](docs/screenshots/emulators.jpg) | ![Editing Dolphin: program, platform, arguments, file types and folders](docs/screenshots/emulator-edit.jpg) |
+
+**Multi-select** changes the platform, status, favourite or hidden state of many games at once.
+
+![Four games selected, with the bulk change bar above the grid](docs/screenshots/select.jpg)
 
 Your custom entries and favourites are saved in
 `%APPDATA%\com.the1azreen.launcherhub\library.json`; covers you pick are copied
