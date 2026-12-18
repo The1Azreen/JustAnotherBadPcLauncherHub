@@ -384,6 +384,8 @@ const plural = (n) => `${n} game${n === 1 ? "" : "s"}`;
 function render() {
   renderFilters();
   renderGrid();
+  // The fullscreen controller view (big.js) follows the same library.
+  if (typeof refreshBig === "function") refreshBig();
 }
 
 // ---------- Actions ----------

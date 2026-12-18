@@ -42,6 +42,10 @@ and the page in `ui/` is plain HTML, CSS and JavaScript (no bundler).
 - Favourites, search, filters by launcher, platform, status or genre, and
   multi-select for changing many games at once.
 - Double-click a cover to play; single-click for details.
+- **Fullscreen controller mode** for the couch: big covers, tabs for recently
+  played, installed, favourites and each platform, and a details sheet with
+  Play. Open it with **🎮 Fullscreen mode**, F11, or Start on a controller;
+  its menu can make the hub start in it.
 
 ## Screenshots
 
@@ -62,6 +66,27 @@ and the page in `ui/` is plain HTML, CSS and JavaScript (no bundler).
 **Multi-select** changes the platform, status, favourite or hidden state of many games at once.
 
 ![Four games selected, with the bulk change bar above the grid](docs/screenshots/select.jpg)
+
+**Fullscreen controller mode** puts one game in focus at a time, over its own blurred cover art.
+
+| Browsing | A game's sheet |
+| --- | --- |
+| ![Fullscreen mode: tabs along the top, a grid of large covers with Half-Life in focus](docs/screenshots/big-grid.jpg) | ![Fullscreen mode details: cover, playtime, description and Play, Favourite and Back](docs/screenshots/big-details.jpg) |
+
+| Controller | Keyboard | Does |
+| --- | --- | --- |
+| D-pad, left stick | Arrow keys | Move |
+| A | Enter | Open a game, choose |
+| B | Escape | Back |
+| Y | F | Favourite |
+| X | R | Random game in this tab |
+| LB / RB | Q / E | Previous / next tab |
+| LT / RT | Page Up / Page Down | A page up / down |
+| Start | M | Menu: rescan, start in this mode, leave, close |
+| View | F11 | Leave fullscreen mode |
+
+The controller is only read while the hub has focus, so buttons pressed in a
+game never reach it.
 
 Your custom entries and favourites are saved in
 `%APPDATA%\com.the1azreen.launcherhub\library.json`; covers you pick are copied
