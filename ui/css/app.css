@@ -334,6 +334,47 @@ dialog::backdrop { background: rgba(13, 8, 32, 0.7); }
   user-select: text;
   margin: 0 0 12px;
 }
+/* ---------- Achievements ---------- */
+
+.achievements { margin: 0 0 12px; }
+.achievements summary {
+  display: grid;
+  grid-template-columns: max-content 1fr max-content;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 6px;
+  cursor: var(--cursor-click);
+  list-style: none;
+  border: 2px solid var(--lilith-outer-color);
+  background: var(--lilith-window-text-back);
+}
+.achievements summary::-webkit-details-marker { display: none; }
+.achievements summary:hover { border-color: var(--lilith-inner-color); }
+.achievements summary:focus-visible { outline: 2px dashed var(--lilith-inner-color); outline-offset: 1px; }
+.ach-title { font-size: 15px; color: var(--lilith-username-color); }
+.ach-title::after { content: " ▸"; color: var(--lilith-inner-color); }
+.achievements[open] .ach-title::after { content: " ▾"; }
+.ach-count { font-size: 14px; color: var(--lilith-window-text-color); font-variant-numeric: tabular-nums; }
+.ach-meter { display: block; height: 10px; min-width: 60px; background: rgba(109, 224, 246, 0.14); border-radius: 5px; overflow: hidden; }
+.ach-meter-fill { display: block; height: 100%; background: #22A9CC; border-radius: 5px; }
+.achievements > div { max-height: 300px; overflow: auto; margin-top: 4px; }
+.ach-list { list-style: none; margin: 0; padding: 0; }
+.ach {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) max-content;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 6px;
+  border-bottom: 1px solid rgba(109, 224, 246, 0.1);
+}
+.ach-icon { display: block; width: 40px; height: 40px; background: var(--lilith-outer-color); image-rendering: auto; }
+.ach.locked .ach-icon { filter: grayscale(1); opacity: 0.55; }
+.ach-name { font-size: 15px; color: var(--lilith-window-text-color); }
+.ach.locked .ach-name { color: #b9addb; }
+.ach-desc { font-size: 13px; color: #b9addb; user-select: text; }
+.ach-side { font-size: 12px; text-align: right; color: var(--lilith-inner-color); }
+.ach-side .rare { color: var(--lilith-username-color); }
+
 .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .buttons .spacer { flex: 1; }
 

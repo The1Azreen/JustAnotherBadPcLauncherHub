@@ -5,6 +5,7 @@
 //! Owned-but-not-installed games come from GOG Galaxy's synced libraries and
 //! the Steam Web API, and are merged in by id: an installed copy always wins.
 
+pub mod achievements;
 mod ea;
 pub mod emulators;
 mod epic;
@@ -85,6 +86,7 @@ pub fn scan_all(settings: &Settings, emulators: &[emulators::Emulator], art_dir:
             g.last_played = g.last_played.max(*last);
         }
     }
+    achievements::fill_progress(&mut games, settings.use_galaxy);
     ScanResult { games, warnings }
 }
 

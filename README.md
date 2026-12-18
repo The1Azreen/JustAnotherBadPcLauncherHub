@@ -39,14 +39,18 @@ and the page in `ui/` is plain HTML, CSS and JavaScript (no bundler).
   emulated games),
   your completion status, genres, developer, publisher, release year, critic
   score and a description (from Galaxy, or Steam's store for Steam games).
+- **Achievements**: progress on each game's page, and the full list with
+  icons, unlock dates and how rare each one is. Steam's come from its files
+  on this PC; Xbox, EA, GOG and PlayStation ones from GOG Galaxy, for the
+  launchers you've linked there.
 - A **Continue playing** row, a 🎲 random pick, and sorting by recently
-  played, most played, release year or critic score.
+  played, most played, release year, critic score or achievements.
 - Favourites, search, filters by launcher, platform, status or genre, and
   multi-select for changing many games at once.
 - Double-click a cover to play; single-click for details.
 - **Stats**: total time played, the most played games, hours by launcher
   and genre, games per platform, how much of each store is installed, your
-  completion statuses and the release years of your library. Click a bar to
+  completion statuses, achievements and the release years of your library. Click a bar to
   open that part of the library.
 - **Fullscreen controller mode** for the couch: big covers, tabs for recently
   played, installed, favourites and each platform, and a details sheet with
@@ -58,6 +62,10 @@ and the page in `ui/` is plain HTML, CSS and JavaScript (no bundler).
 **Game pages** show playtime, last played, your status, facts, genres and a description.
 
 ![Details of a game: playtime, status, developer, publisher, critic score and description](docs/screenshots/details.jpg)
+
+**Achievements** open from a game's page: unlocked first, newest first, with how many players have each.
+
+![Halo: The Master Chief Collection at 143 of 700 achievements, with icons, unlock dates and rarity](docs/screenshots/achievements.jpg)
 
 **Emulated games** get box art from the libretro thumbnail project.
 
@@ -76,6 +84,8 @@ and the page in `ui/` is plain HTML, CSS and JavaScript (no bundler).
 **Stats** sums up the library; hover a bar for details, click it to see those games.
 
 ![Stats: 4,992 hours played, most played games, hours by launcher, genre and platform](docs/screenshots/stats.jpg)
+
+![Stats: the games closest to every achievement, next to release years](docs/screenshots/stats-achievements.jpg)
 
 **Fullscreen controller mode** puts one game in focus at a time, over its own blurred cover art.
 
@@ -122,7 +132,7 @@ your PC: `cargo test print_local_scan -- --ignored --nocapture`.
 | `ui/` | The page: `index.html`, `css/theme.css` (the site's theme), `css/app.css` (layout), `js/app.js` |
 | `ui/assets/` | Fonts, button skins, cursors and window chrome from the site |
 | `src-tauri/src/main.rs` | Commands the page calls: scan, save/delete custom games, favourite, launch, open folder |
-| `src-tauri/src/scanners/` | One file per launcher; `vdf.rs` reads Steam's file format |
+| `src-tauri/src/scanners/` | One file per launcher; `vdf.rs` reads Steam's file formats; `achievements.rs` reads unlocks |
 | `src-tauri/src/library.rs` | Loads and saves `library.json` |
 | `src-tauri/src/launch.rs` | Starts programs and opens launcher links |
 

@@ -31,6 +31,8 @@ struct AppState {
     /// game is fetched once.
     info_cache: Mutex<HashMap<String, Details>>,
     info_cache_path: PathBuf,
+    /// Steam's global unlock rates, by app id, fetched once per session.
+    steam_rarity: Mutex<HashMap<String, HashMap<String, f32>>>,
     /// Cached lists of box art for emulated games, one file per system.
     art_dir: PathBuf,
 }
@@ -220,6 +222,35 @@ async fn game_details(state: State<'_, AppState>, id: String) -> Result<Details,
         let _ = library::write_atomic(&state.info_cache_path, &json);
     }
     Ok(details)
+}
+
+/// A game's achievements, for its details page. Steam games get each
+/// achievement's rarity from Steam; without a connection they still list.
+#[tauri::command]
+async fn game_achievements(state: State<'_, AppState>, id: String) -> Result<Vec<scanners::achievements::Achievement>, String> {
+    let game = find_game(&state, &id)?;
+    let use_galaxy = state.library.lock().unwrap().settings.use_galaxy;
+    let appid = (game.source == Source::Steam).then(|| id.trim_start_matches("steam:").to_string());
+    let cached = appid.as_ref().and_then(|a| state.steam_rarity.lock().unwrap().get(a).cloned());
+    let (mut list, rarity) = tauri::async_runtime::spawn_blocking(move || {
+        let list = scanners::achievements::list(&game, use_galaxy);
+        let rarity = match (&appid, cached) {
+            (_, Some(r)) => Some(r),
+            (Some(a), None) if !list.is_empty() => scanners::achievements::steam_rarity(a).ok(),
+            _ => None,
+        };
+        (list, rarity)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    if let Some(rarity) = rarity {
+        for a in &mut list {
+            a.rarity = rarity.get(&a.api_name).copied();
+        }
+        scanners::achievements::sort(&mut list);
+        state.steam_rarity.lock().unwrap().insert(id.trim_start_matches("steam:").to_string(), rarity);
+    }
+    Ok(list)
 }
 
 #[tauri::command]
@@ -611,6 +642,7 @@ fn main() {
                         .unwrap_or_default(),
                 ),
                 info_cache_path: data.join("info-cache.json"),
+                steam_rarity: Mutex::new(HashMap::new()),
                 art_dir: data.join("rom-art"),
             });
             // Cached games may show Steam's local art before the first scan.
@@ -621,6 +653,7 @@ fn main() {
             cached_library,
             current_library,
             game_details,
+            game_achievements,
             scan_library,
             get_settings,
             save_settings,

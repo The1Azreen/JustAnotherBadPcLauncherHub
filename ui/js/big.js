@@ -265,6 +265,8 @@ function renderPanel() {
       el("p", { class: "big-facts", text: [g.platform, g.emulator ? `Plays in ${g.emulator}` : sourceName(g.source),
         g.installed ? "Installed" : (act ? "Not installed" : "Not playable on this PC")].join(" · ") }),
       el("p", { class: "big-stat", text: `⏱ ${fmtPlaytime(g.playtimeMinutes)}` + (g.lastPlayed ? ` · last played ${fmtAgo(g.lastPlayed)}` : "") }),
+      g.achievements?.total > 0 && el("p", { class: "big-ach" },
+        el("span", { text: `🏆 ${g.achievements.unlocked} / ${g.achievements.total} achievements` }), meter(g.achievements)),
       facts.length && el("dl", { class: "facts" }, facts.map(([k, v]) => [el("dt", { text: k }), el("dd", { text: v })])),
       info.genres?.length && el("p", { class: "big-genres", text: info.genres.join(" · ") }),
       description,

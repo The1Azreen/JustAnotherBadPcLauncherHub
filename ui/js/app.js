@@ -198,6 +198,7 @@ function visibleGames() {
     : state.sort === "playtime" ? (g) => g.playtimeMinutes || null
     : state.sort === "year" ? (g) => g.info?.year
     : state.sort === "score" ? (g) => g.info?.criticScore
+    : state.sort === "achievements" ? (g) => (g.achievements?.total ? g.achievements.unlocked / g.achievements.total : null)
     : null;
   list.sort((a, b) => {
     if (num) {
@@ -419,6 +420,7 @@ async function scan() {
   try {
     const result = await invoke("scan_library");
     state.warnings = result.warnings;
+    achievementCache.clear();
     setGames(result.games);
     setStatus(summary());
   } catch (err) {
@@ -472,6 +474,75 @@ async function loadDescription(g, target) {
   if (detailsShowing !== g.id) return;
   target.textContent = d.description || "No description available.";
   target.classList.toggle("muted", !d.description);
+}
+
+// ---------- Achievements ----------
+
+/** Fetched achievement lists, by game id, for this session. */
+const achievementCache = new Map();
+
+const achPct = (p) => (p.total ? Math.floor((p.unlocked / p.total) * 100) : 0);
+const fmtDate = (unix) => new Date(unix * 1000).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+const fmtRarity = (r) => r < 0.1 ? "Under 0.1% of players" : `${r < 10 ? r.toFixed(1) : Math.round(r)}% of players`;
+
+function meter(p) {
+  return el("span", { class: "ach-meter", role: "presentation" },
+    el("span", { class: "ach-meter-fill", style: `width: ${achPct(p)}%` }));
+}
+
+function achievementRow(a) {
+  const secret = a.hidden && !a.unlocked;
+  const icon = a.unlocked ? a.icon : a.iconLocked || a.icon;
+  const when = a.unlocked && a.unlockTime ? `Unlocked ${fmtDate(a.unlockTime)}` : a.unlocked ? "Unlocked" : "";
+  return el("li", { class: a.unlocked ? "ach unlocked" : "ach locked" },
+    icon
+      ? el("img", { class: "ach-icon", src: icon, alt: "", loading: "lazy", onerror: (e) => e.target.replaceWith(el("span", { class: "ach-icon" })) })
+      : el("span", { class: "ach-icon" }),
+    el("div", { class: "ach-text" },
+      el("div", { class: "ach-name", text: a.name }),
+      el("div", { class: "ach-desc", text: secret ? "Hidden achievement" : a.description || "" }),
+    ),
+    el("div", { class: "ach-side" },
+      when && el("div", { text: when }),
+      a.rarity != null && el("div", { class: a.rarity < 10 ? "rare" : "", text: fmtRarity(a.rarity) }),
+    ),
+  );
+}
+
+async function loadAchievements(g, target) {
+  let list = achievementCache.get(g.id);
+  if (!list) {
+    try {
+      list = await invoke("game_achievements", { id: g.id });
+      achievementCache.set(g.id, list);
+    } catch (err) {
+      target.replaceChildren(el("p", { class: "muted", text: `Couldn't load the achievements: ${err}` }));
+      return;
+    }
+  }
+  if (!list.length) {
+    target.replaceChildren(el("p", { class: "muted", text: "No achievement details found." }));
+    return;
+  }
+  target.replaceChildren(el("ol", { class: "ach-list" }, list.map(achievementRow)));
+}
+
+/** The details dialog's 🏆 section: progress now, the list when opened. */
+function achievementsBox(g) {
+  const p = g.achievements;
+  const list = el("div", {}, el("p", { class: "muted", text: "Loading the achievements..." }));
+  let loaded = false;
+  return el("details", {
+    class: "achievements",
+    ontoggle: (e) => { if (e.target.open && !loaded) { loaded = true; loadAchievements(g, list); } },
+  },
+    el("summary", {},
+      el("span", { class: "ach-title", text: "🏆 Achievements" }),
+      meter(p),
+      el("span", { class: "ach-count", text: `${p.unlocked} / ${p.total} · ${achPct(p)}%` }),
+    ),
+    list,
+  );
 }
 
 async function setStatusOf(id, status) {
@@ -564,6 +635,7 @@ function openDetails(id) {
           onclick: () => { close(); state.genre = genre; render(); },
         }))),
         description,
+        g.achievements?.total > 0 && achievementsBox(g),
         g.notes && el("p", { class: "notes", text: g.notes }),
         g.installDir && el("p", { class: "meta path", text: g.installDir }),
         buttons,

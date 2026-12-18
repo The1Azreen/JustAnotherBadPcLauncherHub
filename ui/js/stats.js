@@ -104,15 +104,19 @@ function barList(rows, { format = fmtCount, total, onPick, tipExtra } = {}) {
   }));
 }
 
-/** One ratio per row against its own whole: installed of owned, per launcher. */
-function meterList(rows, onPick) {
+/**
+ * One ratio per row against its own whole, such as installed of owned per
+ * launcher. `tip(name, part, whole)` gives the tooltip's value and extra line.
+ */
+function meterList(rows, onPick, tip = (name, part, whole) => [`${pct(part, whole)}% installed`, `${fmtCount(part)} of ${fmtCount(whole)} games`]) {
   return el("div", { class: "meters", role: "list" }, rows.map(([name, part, whole]) => {
     const row = el("button", { class: "meter-row pickable", role: "listitem", onclick: () => { hideTip(); onPick(name); } },
       el("span", { class: "bar-name", text: name }),
       el("span", { class: "meter-track" }, el("span", { class: "meter-fill", style: `width:${whole ? (part / whole) * 100 : 0}%` })),
       el("span", { class: "bar-value", text: `${fmtCount(part)} of ${fmtCount(whole)}` }),
     );
-    return withTip(row, `${pct(part, whole)}% installed`, name, `${fmtCount(part)} of ${fmtCount(whole)} games`);
+    const [value, extra] = tip(name, part, whole);
+    return withTip(row, value, name, extra);
   }));
 }
 
@@ -200,6 +204,13 @@ function renderStats() {
   const byPlatform = topWithOther(tally(games, (g) => g.platform), 8);
   const statusOrder = (s) => (STATUSES.indexOf(s) + 1) || 99;
   const byStatus = tally(games, (g) => g.status).sort((a, b) => statusOrder(a[0]) - statusOrder(b[0]));
+  const withAch = games.filter((g) => g.achievements?.total);
+  const unlocked = withAch.reduce((sum, g) => sum + g.achievements.unlocked, 0);
+  const possible = withAch.reduce((sum, g) => sum + g.achievements.total, 0);
+  const started = withAch.filter((g) => g.achievements.unlocked > 0);
+  const perfect = started.filter((g) => g.achievements.unlocked === g.achievements.total);
+  const ratio = (g) => g.achievements.unlocked / g.achievements.total;
+  const nearest = [...started].sort((a, b) => ratio(b) - ratio(a) || b.achievements.unlocked - a.achievements.unlocked).slice(0, 10);
   const installedBySource = tally(games, (g) => sourceName(g.source))
     .map(([name, owned]) => [name, games.filter((g) => sourceName(g.source) === name && g.installed).length, owned]);
 
@@ -242,6 +253,16 @@ function renderStats() {
       card("Completion status", byStatus.length ? null : "Set a status on any game's page to track it here", barList(byStatus, {
         total: games.length, onPick: (s) => showInLibrary("status", s),
       })),
+      card("Achievements", withAch.length
+        ? `${fmtCount(unlocked)} of ${fmtCount(possible)} unlocked across ${fmtCount(started.length)} games` + (perfect.length ? `; ${fmtCount(perfect.length)} at 100%` : "")
+        : "Unlocks show up here from Steam on this PC and from GOG Galaxy's synced launchers",
+        started.length
+          ? meterList(
+            nearest.map((g) => [g.title, g.achievements.unlocked, g.achievements.total]),
+            (title) => { const g = nearest.find((x) => x.title === title); if (g) openDetails(g.id); },
+            (title, part, whole) => [`${pct(part, whole)}% unlocked`, `${fmtCount(part)} of ${fmtCount(whole)} achievements`],
+          )
+          : el("p", { class: "stat-empty", text: "No achievements unlocked yet." })),
       card("Release years", null, yearChart(games)),
     ),
   );

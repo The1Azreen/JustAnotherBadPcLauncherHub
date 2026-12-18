@@ -33,6 +33,52 @@ impl Vdf {
     }
 }
 
+/// Reads Valve's binary KeyValues, as in `appcache\stats\*.bin`. Numbers
+/// come back as text, so the same `Vdf` serves both formats. `None` if the
+/// data is cut short or holds a type this reader does not know.
+pub fn parse_binary(data: &[u8]) -> Option<Vdf> {
+    let mut at = 0;
+    let items = binary_object(data, &mut at, 0)?;
+    Some(Vdf::Obj(items))
+}
+
+fn binary_object(data: &[u8], at: &mut usize, depth: usize) -> Option<Vec<(String, Vdf)>> {
+    if depth > 64 {
+        return None;
+    }
+    let mut items = Vec::new();
+    loop {
+        let Some(&kind) = data.get(*at) else { return Some(items) }; // end of file
+        *at += 1;
+        if kind == 8 || kind == 11 {
+            return Some(items);
+        }
+        let name = binary_cstr(data, at)?;
+        let mut take = |n: usize| -> Option<&[u8]> {
+            let bytes = data.get(*at..*at + n)?;
+            *at += n;
+            Some(bytes)
+        };
+        let value = match kind {
+            0 => Vdf::Obj(binary_object(data, at, depth + 1)?),
+            1 => Vdf::Str(binary_cstr(data, at)?),
+            2 | 4 | 6 => Vdf::Str(i32::from_le_bytes(take(4)?.try_into().ok()?).to_string()),
+            3 => Vdf::Str(f32::from_le_bytes(take(4)?.try_into().ok()?).to_string()),
+            7 => Vdf::Str(u64::from_le_bytes(take(8)?.try_into().ok()?).to_string()),
+            10 => Vdf::Str(i64::from_le_bytes(take(8)?.try_into().ok()?).to_string()),
+            _ => return None,
+        };
+        items.push((name, value));
+    }
+}
+
+fn binary_cstr(data: &[u8], at: &mut usize) -> Option<String> {
+    let len = data.get(*at..)?.iter().position(|&b| b == 0)?;
+    let s = String::from_utf8_lossy(&data[*at..*at + len]).to_string();
+    *at += len + 1;
+    Some(s)
+}
+
 #[derive(Debug, PartialEq)]
 enum Tok {
     Open,
@@ -136,6 +182,33 @@ pub fn parse(src: &str) -> Vdf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_binary_keyvalues() {
+        // "cache" { "crc" int 7, "2" { "data" int 5, "AchievementTimes" { "0" int 1000 } } }
+        let mut b = vec![0u8];
+        b.extend(b"cache\0");
+        b.push(2);
+        b.extend(b"crc\0");
+        b.extend(7i32.to_le_bytes());
+        b.push(0);
+        b.extend(b"2\0");
+        b.push(2);
+        b.extend(b"data\0");
+        b.extend(5i32.to_le_bytes());
+        b.push(0);
+        b.extend(b"AchievementTimes\0");
+        b.push(2);
+        b.extend(b"0\0");
+        b.extend(1000i32.to_le_bytes());
+        b.extend([8, 8, 8, 8]);
+        let v = parse_binary(&b).unwrap();
+        let cache = v.get("cache").unwrap();
+        assert_eq!(cache.str("crc"), Some("7"));
+        assert_eq!(cache.get("2").unwrap().str("data"), Some("5"));
+        assert_eq!(cache.get("2").unwrap().get("AchievementTimes").unwrap().str("0"), Some("1000"));
+        assert!(parse_binary(&[0, b'x']).is_none()); // cut short
+    }
 
     #[test]
     fn parses_appmanifest() {

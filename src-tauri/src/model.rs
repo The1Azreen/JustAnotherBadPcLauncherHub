@@ -89,6 +89,15 @@ pub struct Game {
     /// The emulator that plays it, for emulated games.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub emulator: String,
+    /// Achievements unlocked of the game's total, where known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub achievements: Option<Progress>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Progress {
+    pub unlocked: u32,
+    pub total: u32,
 }
 
 /// Facts about a game for its details page and filters. Small on purpose:

@@ -164,6 +164,8 @@ body.big-mode > :not(#big) { visibility: hidden; }
   color: var(--lilith-username-color);
 }
 .big-stat { font-size: 18px; margin: 10px 0; }
+.big-ach { display: grid; grid-template-columns: max-content minmax(80px, 260px); align-items: center; gap: 14px; font-size: 18px; margin: 0 0 10px; }
+.big-ach .ach-meter { height: 12px; }
 .big-sheet .facts { font-size: 16px; }
 .big-genres { color: var(--lilith-inner-color); margin: 8px 0 0; }
 .big-desc {
