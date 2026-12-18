@@ -1,11 +1,11 @@
 //! One module per launcher. Each `scan()` returns the installed games it
 //! finds, an empty list when that launcher is not installed, or an error to
-//! show the user. To add a launcher (EA, Xbox), add a module and a line in
-//! `SCANNERS`.
+//! show the user. To add a launcher, add a module and a line in `SCANNERS`.
 //!
 //! Owned-but-not-installed games come from GOG Galaxy's synced libraries and
 //! the Steam Web API, and are merged in by id: an installed copy always wins.
 
+mod ea;
 pub mod emulators;
 mod epic;
 mod galaxy;
@@ -15,6 +15,7 @@ mod rom_art;
 mod steam_api;
 mod ubisoft;
 mod vdf;
+mod xbox;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -29,6 +30,8 @@ const SCANNERS: &[(&str, Scanner)] = &[
     ("Epic", epic::scan),
     ("GOG", gog::scan),
     ("Ubisoft", ubisoft::scan),
+    ("EA app", ea::scan),
+    ("Xbox", xbox::scan),
 ];
 
 pub use galaxy::summary as galaxy_summary;
@@ -90,8 +93,16 @@ pub fn scan_all(settings: &Settings, emulators: &[emulators::Emulator], art_dir:
 /// entry stays and gains the owned one's cover as a fallback.
 fn merge_owned(games: &mut Vec<Game>, owned: Vec<Owned>) {
     let mut index: HashMap<String, usize> = games.iter().enumerate().map(|(i, g)| (g.id.clone(), i)).collect();
+    // Installed games whose launcher gives no id the owned list shares (EA's
+    // install data has no offer id) still meet their owned entry by title,
+    // on the same store only.
+    let by_title: HashMap<(crate::model::Source, String), usize> =
+        games.iter().enumerate().map(|(i, g)| ((g.source, title_key(&g.title)), i)).collect();
     for Owned { game, aliases } in owned {
-        let found = std::iter::once(&game.id).chain(&aliases).find_map(|id| index.get(id).copied());
+        let found = std::iter::once(&game.id)
+            .chain(&aliases)
+            .find_map(|id| index.get(id).copied())
+            .or_else(|| by_title.get(&(game.source, title_key(&game.title))).copied());
         match found {
             Some(i) => {
                 let existing = &mut games[i];
@@ -106,11 +117,11 @@ fn merge_owned(games: &mut Vec<Game>, owned: Vec<Owned>) {
                     existing.playtime_minutes = existing.playtime_minutes.max(game.playtime_minutes);
                     existing.last_played = existing.last_played.max(game.last_played);
                 }
-                for cover in game.covers {
-                    if !existing.covers.contains(&cover) {
-                        existing.covers.push(cover);
-                    }
-                }
+                // An installed Xbox game only has its small package logo:
+                // the store's box art goes first.
+                let at = if existing.source == crate::model::Source::Xbox { 0 } else { existing.covers.len() };
+                let new: Vec<String> = game.covers.into_iter().filter(|c| !existing.covers.contains(c)).collect();
+                existing.covers.splice(at..at, new);
             }
             None => {
                 index.insert(game.id.clone(), games.len());
@@ -118,6 +129,12 @@ fn merge_owned(games: &mut Vec<Game>, owned: Vec<Owned>) {
             }
         }
     }
+}
+
+/// A title reduced to lowercase letters and digits, so "Apex Legends™" and
+/// "APEX LEGENDS" match.
+fn title_key(title: &str) -> String {
+    title.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
 
 #[cfg(windows)]
@@ -149,7 +166,7 @@ mod tests {
         let installed = result.games.iter().filter(|g| g.installed).count();
         println!("{installed} installed, {} owned only", result.games.len() - installed);
         for g in result.games.iter().filter(|g| g.installed || g.playtime_minutes > 0) {
-            println!("{:<18} {:<40} {:>6} min last={:?} year={:?} genres={:?}", g.id, g.title, g.playtime_minutes, g.last_played, g.info.year, g.info.genres);
+            println!("{:<18} {:<40} {:>6} min last={:?} year={:?} genres={:?} cover={:?} launch={:?}", g.id, g.title, g.playtime_minutes, g.last_played, g.info.year, g.info.genres, g.covers.first(), g.launch);
         }
         println!("{} games, warnings: {:?}", result.games.len(), result.warnings);
         for prefix in ["gog", "uplay"] {

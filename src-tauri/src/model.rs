@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Where a game entry came from.
-#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum Source {
     Steam,

@@ -10,10 +10,12 @@ and the page in `ui/` is plain HTML, CSS and JavaScript (no bundler).
 
 ## What it does
 
-- **Scans Steam, Epic, GOG and Ubisoft Connect** for installed games, with
-  cover art (Steam's own cache or CDN, Epic's catalog cache, and GOG Galaxy's
-  database for GOG and Ubisoft games). GOG games launch through Galaxy when it
-  is installed, otherwise straight from their exe.
+- **Scans Steam, Epic, GOG, Ubisoft Connect, the EA app and the Xbox app**
+  for installed games, with cover art (Steam's own cache or CDN, Epic's
+  catalog cache, and GOG Galaxy's database for the rest). GOG games launch
+  through Galaxy when it is installed, otherwise straight from their exe; Xbox
+  games start the way the Start menu starts them. Installed EA and Xbox games
+  share a card with the copy GOG Galaxy lists as owned.
 - **Every game you own, installed or not.** Games on the accounts linked in
   GOG Galaxy (GOG, Epic, PlayStation, Xbox, Amazon, Ubisoft, EA) come from
   Galaxy's local database; Steam games come from the official Steam Web API
@@ -128,7 +130,5 @@ your PC: `cargo test print_local_scan -- --ignored --nocapture`.
 
 Write `src-tauri/src/scanners/<name>.rs` with a `pub fn scan() -> Result<Vec<Game>, String>`
 (return an empty list when that launcher is not installed), then add it to
-`SCANNERS` in `scanners/mod.rs`. Still to do:
-
-- **EA app**: uninstall registry entries and `__Installer\installerdata.xml`
-- **Xbox / Microsoft Store**: installed packages and the `XboxGames` folder, launch `shell:AppsFolder\<PFN>!App`
+`SCANNERS` in `scanners/mod.rs`. An installed game meets its owned entry by
+id, by GOG Galaxy's grouping, or by title on the same store.

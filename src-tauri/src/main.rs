@@ -139,11 +139,11 @@ fn allow_steam_art(app: &tauri::AppHandle) {
     }
 }
 
-/// Lets the page show cover images kept next to emulated games (an image
-/// named like the ROM, or a PS3/PS4 game's icon), one file at a time.
+/// Lets the page show local cover images the scan found (an image next to a
+/// ROM, a PS3/PS4 game's icon, an Xbox package's logo), one file at a time.
 fn allow_local_art(app: &tauri::AppHandle, games: &[Game]) {
     let scope = app.asset_protocol_scope();
-    for g in games.iter().filter(|g| g.source == Source::Emulator) {
+    for g in games.iter().filter(|g| matches!(g.source, Source::Emulator | Source::Xbox)) {
         for cover in g.covers.iter().filter(|c| !c.starts_with("http")) {
             let _ = scope.allow_file(cover);
         }
