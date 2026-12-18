@@ -71,6 +71,78 @@ fn resolve_id(agent: &ureq::Agent, key: &str, input: &str) -> Result<String, Str
     }
 }
 
+/// Description and facts for a Steam game from the public store API (no key
+/// needed). Used when a game's details are opened, then cached on disk.
+pub fn store_details(appid: &str) -> Result<(Option<String>, crate::model::Info), String> {
+    #[derive(Deserialize)]
+    struct App {
+        success: bool,
+        data: Option<Data>,
+    }
+    #[derive(Deserialize, Default)]
+    #[serde(default)]
+    struct Data {
+        short_description: String,
+        genres: Vec<Named>,
+        developers: Vec<String>,
+        publishers: Vec<String>,
+        release_date: Option<Released>,
+        metacritic: Option<Score>,
+    }
+    #[derive(Deserialize)]
+    struct Named {
+        description: String,
+    }
+    #[derive(Deserialize)]
+    struct Released {
+        date: String,
+    }
+    #[derive(Deserialize)]
+    struct Score {
+        score: u8,
+    }
+
+    let mut resp = agent()
+        .get("https://store.steampowered.com/api/appdetails")
+        .query("appids", appid)
+        .query("l", "english")
+        .call()
+        .map_err(|e| format!("could not reach the Steam store ({e})"))?;
+    if resp.status().as_u16() == 429 {
+        return Err("the Steam store is busy; try again in a minute".into());
+    }
+    let mut body: std::collections::HashMap<String, App> =
+        resp.body_mut().read_json().map_err(|e| format!("unexpected answer from the Steam store ({e})"))?;
+    let app = body.remove(appid).filter(|a| a.success).and_then(|a| a.data).unwrap_or_default();
+
+    // A year is the only four-digit number in dates like "1 Mar, 2011".
+    let year = app.release_date.and_then(|r| {
+        r.date.split(|c: char| !c.is_ascii_digit()).find(|w| w.len() == 4).and_then(|w| w.parse().ok())
+    });
+    let description = Some(decode_entities(&app.short_description)).filter(|d| !d.is_empty());
+    let info = crate::model::Info {
+        genres: app.genres.into_iter().map(|g| g.description).collect(),
+        developers: app.developers,
+        publishers: app.publishers,
+        year,
+        critic_score: app.metacritic.map(|m| m.score),
+        galaxy_key: None,
+    };
+    Ok((description, info))
+}
+
+/// The few HTML entities Steam's plain-text descriptions contain.
+fn decode_entities(s: &str) -> String {
+    s.replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&nbsp;", " ")
+        .replace("&amp;", "&")
+        .trim()
+        .to_string()
+}
+
 pub fn owned(key: &str, profile: &str, steam_root: Option<&Path>) -> Result<Vec<super::Owned>, String> {
     let agent = agent();
     let steam_id = resolve_id(&agent, key, profile)?;
@@ -85,6 +157,10 @@ pub fn owned(key: &str, profile: &str, steam_root: Option<&Path>) -> Result<Vec<
         appid: u64,
         #[serde(default)]
         name: String,
+        #[serde(default)]
+        playtime_forever: u64,
+        #[serde(default)]
+        rtime_last_played: i64,
     }
     let owned: Owned = call(
         &agent,
@@ -122,6 +198,9 @@ pub fn owned(key: &str, profile: &str, steam_root: Option<&Path>) -> Result<Vec<
                 hidden: false,
                 customized: false,
                 favorite: false,
+                playtime_minutes: g.playtime_forever,
+                last_played: Some(g.rtime_last_played).filter(|&t| t > 0),
+                ..Default::default()
             };
             Some(super::Owned { game, aliases: Vec::new() })
         })
@@ -137,5 +216,17 @@ mod tests {
         let err = super::owned("0000000000000000000000000000000F", "76561197960287930", None).err();
         println!("{err:?}");
         assert!(err.is_some());
+    }
+}
+
+#[cfg(test)]
+mod store_tests {
+    /// Fetches a real game's store details: `cargo test store_details -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn store_details_for_dust() {
+        let (description, info) = super::store_details("236090").unwrap();
+        println!("{description:?}\n{info:?}");
+        assert!(description.is_some() && info.year == Some(2013));
     }
 }

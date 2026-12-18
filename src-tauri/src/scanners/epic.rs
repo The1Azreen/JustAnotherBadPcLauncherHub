@@ -74,6 +74,7 @@ pub fn scan() -> Result<Vec<Game>, String> {
             hidden: false,
             customized: false,
             favorite: false,
+            ..Default::default()
         });
     }
     Ok(games)

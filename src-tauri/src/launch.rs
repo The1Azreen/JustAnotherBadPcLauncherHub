@@ -1,12 +1,14 @@
 use std::path::Path;
-use std::process::Command;
+use std::process::{Child, Command};
 
 use crate::model::Launch;
 
-pub fn launch(target: &Launch) -> Result<(), String> {
+/// Starts a game. For a program, returns its process so the caller can time
+/// the session; launcher links return `None` (the launcher keeps playtime).
+pub fn launch(target: &Launch) -> Result<Option<Child>, String> {
     match target {
         Launch::None => Err("This game has no launch target yet. Edit it to add one.".into()),
-        Launch::Uri { uri } => open_with_shell(uri),
+        Launch::Uri { uri } => open_with_shell(uri).map(|()| None),
         Launch::Program { path, args, cwd } => {
             let exe = Path::new(path);
             if !exe.exists() {
@@ -22,7 +24,7 @@ pub fn launch(target: &Launch) -> Result<(), String> {
             if let Some(dir) = dir {
                 cmd.current_dir(dir);
             }
-            cmd.spawn().map(|_| ()).map_err(|e| format!("Could not start {path}: {e}"))
+            cmd.spawn().map(Some).map_err(|e| format!("Could not start {path}: {e}"))
         }
     }
 }

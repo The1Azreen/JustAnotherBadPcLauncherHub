@@ -100,6 +100,7 @@ fn read_manifest(path: &Path, steamapps: &Path, root: &Path) -> Option<Game> {
         hidden: false,
         customized: false,
         favorite: false,
+        ..Default::default()
     })
 }
 
@@ -162,6 +163,34 @@ fn local_art(root: &Path, appid: &str) -> Vec<PathBuf> {
 fn is_soundtrack(title: &str) -> bool {
     let t = title.to_lowercase();
     t.contains("soundtrack") || t.ends_with(" ost") || t.contains(" ost ") || t.contains("(ost)")
+}
+
+/// Minutes played and last-played time per app id, from every Steam account
+/// that has signed in on this PC (`userdata/<account>/config/localconfig.vdf`).
+/// Steam writes these itself, so no API key is needed.
+pub fn local_playtimes() -> std::collections::HashMap<String, (u64, Option<i64>)> {
+    let mut out: std::collections::HashMap<String, (u64, Option<i64>)> = std::collections::HashMap::new();
+    let Some(root) = root() else { return out };
+    let Ok(accounts) = fs::read_dir(root.join("userdata")) else { return out };
+    for account in accounts.flatten() {
+        let Ok(text) = fs::read_to_string(account.path().join("config").join("localconfig.vdf")) else {
+            continue;
+        };
+        let doc = vdf::parse(&text);
+        let apps = ["UserLocalConfigStore", "Software", "Valve", "Steam", "apps"]
+            .iter()
+            .try_fold(&doc, |node, key| node.get(key));
+        let Some(apps) = apps else { continue };
+        for (appid, app) in apps.children() {
+            let minutes = app.str("Playtime").and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+            let last = app.str("LastPlayed").and_then(|v| v.parse::<i64>().ok()).filter(|&t| t > 0);
+            let entry = out.entry(appid.clone()).or_insert((0, None));
+            // Several accounts may have played it: keep the most of each.
+            entry.0 = entry.0.max(minutes);
+            entry.1 = entry.1.max(last);
+        }
+    }
+    out
 }
 
 fn same_path(a: &Path, b: &Path) -> bool {

@@ -6,16 +6,17 @@ mod library;
 mod model;
 mod scanners;
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 
-use library::{Library, Override, Settings};
-use model::{Game, Launch, Source};
+use library::{Library, Override, PlayRecord, Settings};
+use model::{Game, Info, Launch, Source};
 
 struct AppState {
     library: Mutex<Library>,
@@ -25,6 +26,18 @@ struct AppState {
     scan_cache_path: PathBuf,
     /// Games from the last scan, so launching does not need a rescan.
     scanned: Mutex<Vec<Game>>,
+    /// Details fetched from the Steam store, by game id, kept on disk so each
+    /// game is fetched once.
+    info_cache: Mutex<HashMap<String, Details>>,
+    info_cache_path: PathBuf,
+}
+
+/// What a game's details page shows beyond the library list.
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+struct Details {
+    description: Option<String>,
+    info: Info,
 }
 
 #[derive(Serialize)]
@@ -65,6 +78,8 @@ struct BulkChange {
     platform: Option<String>,
     hidden: Option<bool>,
     favorite: Option<bool>,
+    /// Completion status; empty clears it.
+    status: Option<String>,
 }
 
 fn all_games(state: &AppState) -> Vec<Game> {
@@ -72,8 +87,19 @@ fn all_games(state: &AppState) -> Vec<Game> {
     let mut games: Vec<Game> = state.scanned.lock().unwrap().clone();
     games.extend(lib.custom.iter().cloned());
     lib.decorate(&mut games);
+    // Steam games get genres and years once their details have been opened.
+    let cache = state.info_cache.lock().unwrap();
+    for g in games.iter_mut().filter(|g| g.info.is_empty()) {
+        if let Some(d) = cache.get(&g.id) {
+            g.info = d.info.clone();
+        }
+    }
     games.sort_by_key(|g| g.title.to_lowercase());
     games
+}
+
+fn now() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
 /// A game as the scan (or the custom list) has it, before any override.
@@ -140,6 +166,42 @@ async fn scan_library(app: tauri::AppHandle, state: State<'_, AppState>) -> Resu
     Ok(ScanView { games: all_games(&state), warnings: result.warnings })
 }
 
+/// The library as it stands, without rescanning: for refreshing the page
+/// after something changed on the Rust side (a timed session ending).
+#[tauri::command]
+fn current_library(state: State<'_, AppState>) -> Vec<Game> {
+    all_games(&state)
+}
+
+/// The description and facts for a game's details page: from GOG Galaxy for
+/// games it knows, otherwise from the Steam store for Steam games.
+#[tauri::command]
+async fn game_details(state: State<'_, AppState>, id: String) -> Result<Details, String> {
+    let game = find_game(&state, &id)?;
+    if let Some(key) = game.info.galaxy_key.clone() {
+        let description = tauri::async_runtime::spawn_blocking(move || scanners::galaxy_summary(&key))
+            .await
+            .map_err(|e| e.to_string())?;
+        return Ok(Details { description, info: game.info });
+    }
+    if let Some(cached) = state.info_cache.lock().unwrap().get(&id).cloned() {
+        return Ok(cached);
+    }
+    let Some(appid) = id.strip_prefix("steam:").map(str::to_string) else {
+        return Ok(Details { description: None, info: game.info });
+    };
+    let (description, info) = tauri::async_runtime::spawn_blocking(move || scanners::steam_store_details(&appid))
+        .await
+        .map_err(|e| e.to_string())??;
+    let details = Details { description, info };
+    let mut cache = state.info_cache.lock().unwrap();
+    cache.insert(id, details.clone());
+    if let Ok(json) = serde_json::to_string(&*cache) {
+        let _ = library::write_atomic(&state.info_cache_path, &json);
+    }
+    Ok(details)
+}
+
 #[tauri::command]
 fn get_settings(state: State<'_, AppState>) -> Settings {
     state.library.lock().unwrap().settings.clone()
@@ -190,6 +252,7 @@ fn save_custom_game(state: State<'_, AppState>, input: CustomInput) -> Result<Ve
             hidden: false,
             customized: false,
             favorite: false,
+            ..Default::default()
         };
         match &input.id {
             Some(id) => {
@@ -273,10 +336,12 @@ fn reset_override(state: State<'_, AppState>, id: String) -> Result<Vec<Game>, S
     {
         let mut lib = state.library.lock().unwrap();
         if let Some(o) = lib.overrides.get(&id).cloned() {
-            if o.hidden {
-                lib.overrides.insert(id.clone(), Override { hidden: true, ..Default::default() });
-            } else {
+            // Hidden and the completion status are yours, not the launcher's details.
+            let kept = Override { hidden: o.hidden, status: o.status.clone(), ..Default::default() };
+            if kept.is_empty() {
                 lib.overrides.remove(&id);
+            } else {
+                lib.overrides.insert(id.clone(), kept);
             }
             if let Some(cover) = o.cover {
                 remove_cover_if_unused(&state.covers_dir, &lib, &cover);
@@ -332,6 +397,11 @@ fn bulk_update(state: State<'_, AppState>, ids: Vec<String>, change: BulkChange)
             if let Some(hidden) = change.hidden {
                 lib.overrides.entry(id.clone()).or_default().hidden = hidden;
             }
+            if let Some(status) = &change.status {
+                let status = status.trim();
+                lib.overrides.entry(id.clone()).or_default().status =
+                    (!status.is_empty()).then(|| status.to_string());
+            }
             if let Some(favorite) = change.favorite {
                 if favorite {
                     lib.favorites.insert(id.clone());
@@ -361,9 +431,37 @@ fn toggle_favorite(state: State<'_, AppState>, id: String) -> Result<Vec<Game>, 
 }
 
 /// Takes an id, not a path, so the page can only start games in the library.
+/// Records the launch as "last played"; for a custom game's program it also
+/// times the session and adds it to the game's playtime when it exits.
 #[tauri::command]
-fn launch_game(state: State<'_, AppState>, id: String) -> Result<(), String> {
-    launch::launch(&find_game(&state, &id)?.launch)
+fn launch_game(app: tauri::AppHandle, state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let game = find_game(&state, &id)?;
+    let child = launch::launch(&game.launch)?;
+    if game.installed {
+        let mut lib = state.library.lock().unwrap();
+        lib.play_log.entry(id.clone()).or_default().last_played = now();
+        lib.save(&state.library_path)?;
+    }
+    if let (Some(mut child), Source::Custom) = (child, game.source) {
+        std::thread::spawn(move || {
+            let started = std::time::Instant::now();
+            let _ = child.wait();
+            let minutes = (started.elapsed().as_secs() + 30) / 60;
+            if minutes == 0 {
+                return;
+            }
+            let state = app.state::<AppState>();
+            let mut lib = state.library.lock().unwrap();
+            let record: &mut PlayRecord = lib.play_log.entry(id).or_default();
+            record.minutes += minutes;
+            record.last_played = now();
+            if lib.save(&state.library_path).is_ok() {
+                drop(lib);
+                let _ = app.emit("library-changed", ());
+            }
+        });
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -425,6 +523,13 @@ fn main() {
                 covers_dir: data.join("covers"),
                 scan_cache_path: data.join("scan-cache.json"),
                 scanned: Mutex::new(Vec::new()),
+                info_cache: Mutex::new(
+                    fs::read_to_string(data.join("info-cache.json"))
+                        .ok()
+                        .and_then(|t| serde_json::from_str(&t).ok())
+                        .unwrap_or_default(),
+                ),
+                info_cache_path: data.join("info-cache.json"),
             });
             // Cached games may show Steam's local art before the first scan.
             allow_steam_art(app.handle());
@@ -432,6 +537,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             cached_library,
+            current_library,
+            game_details,
             scan_library,
             get_settings,
             save_settings,

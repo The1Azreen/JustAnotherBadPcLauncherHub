@@ -21,6 +21,19 @@ pub struct Library {
     /// Kept apart from the scan so they survive every rescan.
     #[serde(default)]
     pub overrides: BTreeMap<String, Override>,
+    /// Launches made from the hub, by game id: always the last-played time,
+    /// and minutes for custom games, whose sessions the hub can time.
+    #[serde(default)]
+    pub play_log: BTreeMap<String, PlayRecord>,
+}
+
+#[derive(Serialize, Deserialize, Default, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayRecord {
+    #[serde(default)]
+    pub minutes: u64,
+    #[serde(default)]
+    pub last_played: i64,
 }
 
 /// Changes to one game. `None` keeps what the scan found.
@@ -38,6 +51,9 @@ pub struct Override {
     pub cover: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notes: Option<String>,
+    /// Your completion status. Not an "edit": Reset leaves it alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
 }
 
 impl Override {
@@ -46,7 +62,7 @@ impl Override {
     }
 
     pub fn is_empty(&self) -> bool {
-        !self.hidden && !self.has_edits()
+        !self.hidden && self.status.is_none() && !self.has_edits()
     }
 
     pub fn apply(&self, game: &mut Game) {
@@ -63,6 +79,7 @@ impl Override {
             game.covers.insert(0, c.clone());
         }
         game.hidden = self.hidden;
+        game.status = self.status.clone().unwrap_or_default();
         game.customized = self.has_edits();
     }
 }
@@ -99,6 +116,10 @@ impl Library {
             g.favorite = self.favorites.contains(&g.id);
             if let Some(o) = self.overrides.get(&g.id) {
                 o.apply(g);
+            }
+            if let Some(r) = self.play_log.get(&g.id) {
+                g.playtime_minutes += r.minutes;
+                g.last_played = g.last_played.max(Some(r.last_played));
             }
         }
     }
@@ -168,6 +189,7 @@ mod tests {
             hidden: false,
             customized: false,
             favorite: false,
+            ..Default::default()
         }
     }
 

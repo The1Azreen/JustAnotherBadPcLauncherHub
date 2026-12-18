@@ -28,6 +28,9 @@ const SCANNERS: &[(&str, Scanner)] = &[
     ("Ubisoft", ubisoft::scan),
 ];
 
+pub use galaxy::summary as galaxy_summary;
+pub use steam_api::store_details as steam_store_details;
+
 /// A game you own, with the ids of the same game on other stores.
 pub struct Owned {
     pub game: Game,
@@ -64,6 +67,15 @@ pub fn scan_all(settings: &Settings) -> ScanResult {
         }
     }
     merge_owned(&mut games, owned);
+
+    // Steam's own records cover games installed or not, with or without a key.
+    let steam_times = steam::local_playtimes();
+    for g in games.iter_mut().filter(|g| g.source == crate::model::Source::Steam) {
+        if let Some((minutes, last)) = g.id.strip_prefix("steam:").and_then(|id| steam_times.get(id)) {
+            g.playtime_minutes = g.playtime_minutes.max(*minutes);
+            g.last_played = g.last_played.max(*last);
+        }
+    }
     ScanResult { games, warnings }
 }
 
@@ -79,6 +91,14 @@ fn merge_owned(games: &mut Vec<Game>, owned: Vec<Owned>) {
                 let existing = &mut games[i];
                 if game.source != existing.source && !existing.also_on.contains(&game.source) {
                     existing.also_on.push(game.source);
+                }
+                if existing.info.is_empty() && !game.info.is_empty() {
+                    existing.info = game.info;
+                }
+                // Playtime is per store: only the same store's record counts.
+                if game.source == existing.source {
+                    existing.playtime_minutes = existing.playtime_minutes.max(game.playtime_minutes);
+                    existing.last_played = existing.last_played.max(game.last_played);
                 }
                 for cover in game.covers {
                     if !existing.covers.contains(&cover) {
@@ -122,8 +142,8 @@ mod tests {
         let result = super::scan_all(&settings);
         let installed = result.games.iter().filter(|g| g.installed).count();
         println!("{installed} installed, {} owned only", result.games.len() - installed);
-        for g in result.games.iter().filter(|g| g.installed) {
-            println!("{:<18} {:<45} covers={} {:?}", g.id, g.title, g.covers.len(), g.covers.first());
+        for g in result.games.iter().filter(|g| g.installed || g.playtime_minutes > 0) {
+            println!("{:<18} {:<40} {:>6} min last={:?} year={:?} genres={:?}", g.id, g.title, g.playtime_minutes, g.last_played, g.info.year, g.info.genres);
         }
         println!("{} games, warnings: {:?}", result.games.len(), result.warnings);
         for prefix in ["gog", "uplay"] {

@@ -39,9 +39,15 @@
           <div class="lib-head">
           <div class="toolbar">
             <input type="search" id="search" placeholder="Search your games..." autocomplete="off">
+            <select id="genre" aria-label="Genre"></select>
+            <button class="button" id="btn-random" title="Pick a random game from this view">🎲</button>
             <button class="button" id="btn-select" title="Select several games (or Ctrl+click a cover)">Select</button>
             <select id="sort" aria-label="Sort by">
               <option value="installed">Installed first</option>
+              <option value="recent">Recently played</option>
+              <option value="playtime">Most played</option>
+              <option value="year">Newest release</option>
+              <option value="score">Critic score</option>
               <option value="title">A to Z</option>
               <option value="source">By source</option>
               <option value="platform">By platform</option>
@@ -55,12 +61,18 @@
               <input type="text" id="sel-platform" list="platforms" placeholder="Platform..." aria-label="Platform for the selected games">
               <button class="button" id="sel-platform-apply">Set platform</button>
             </span>
+            <span class="sel-group">
+              <input type="text" id="sel-status" list="statuses" placeholder="Status (empty clears)" aria-label="Status for the selected games">
+              <button class="button" id="sel-status-apply" data-needs-selection>Set status</button>
+            </span>
             <button class="button" id="sel-hide" data-needs-selection>Hide</button>
             <button class="button" id="sel-fav" data-needs-selection>★ Favourite</button>
             <button class="button" id="sel-unfav" data-needs-selection>☆ Unfavourite</button>
           </div>
           </div>
+          <section id="recent" class="recent" hidden></section>
           <div id="grid" role="list"></div>
+          <datalist id="statuses"></datalist>
           <div id="empty" hidden></div>
         </div>
       </section>

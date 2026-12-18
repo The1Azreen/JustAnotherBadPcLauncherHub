@@ -11,6 +11,27 @@ const SOURCE_NAMES = {
 };
 const sourceName = (s) => SOURCE_NAMES[s] || s;
 
+/** Suggested completion statuses; any other text works too. */
+const STATUSES = ["Plan to play", "Playing", "On hold", "Beaten", "Completed", "Abandoned"];
+
+function fmtPlaytime(minutes) {
+  if (!minutes) return "Not played yet";
+  if (minutes < 60) return `${minutes} min played`;
+  const h = Math.floor(minutes / 60), m = minutes % 60;
+  return `${h.toLocaleString()} h${m ? ` ${m} min` : ""} played`;
+}
+
+function fmtAgo(unix) {
+  if (!unix) return "";
+  const days = Math.floor((Date.now() / 1000 - unix) / 86400);
+  if (days < 1) return "today";
+  if (days < 2) return "yesterday";
+  if (days < 31) return `${days} days ago`;
+  return new Date(unix * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+}
+
+const hasInfo = (i) => !!(i && (i.genres?.length || i.developers?.length || i.year || i.criticScore));
+
 /** What the main button does for a game, or null when it can do nothing. */
 function action(g) {
   if (g.launch.kind === "none") {
@@ -29,6 +50,7 @@ const state = {
   filter: { kind: "all", value: null },
   search: "",
   sort: "installed",
+  genre: "",
   // Multi-select: on while choosing games for a bulk change.
   selecting: false,
   selection: new Set(),
@@ -126,12 +148,16 @@ function renderFilters() {
 
   const sources = [...new Set(visible.map((g) => g.source))].sort((a, b) => sourceName(a).localeCompare(sourceName(b)));
   const platforms = [...new Set(visible.map((g) => g.platform))].sort((a, b) => a.localeCompare(b));
+  const statuses = [...new Set(visible.map((g) => g.status).filter(Boolean))]
+    .sort((a, b) => (STATUSES.indexOf(a) + 1 || 99) - (STATUSES.indexOf(b) + 1 || 99) || a.localeCompare(b));
 
   nav.replaceChildren(...[
     item("All games", "all", null, visible.length),
     item("Installed", "installed", null, count((g) => g.installed)),
     item("★ Favourites", "fav", null, count((g) => g.favorite)),
     hiddenCount > 0 && item("Hidden", "hidden", null, hiddenCount),
+    statuses.length ? el("p", { class: "subtitle", text: "Status" }) : null,
+    statuses.map((s) => item(s, "status", s, count((g) => g.status === s))),
     sources.length ? el("p", { class: "subtitle", text: "Launchers" }) : null,
     sources.map((s) => item(sourceName(s), "source", s, count((g) => g.source === s))),
     platforms.length ? el("p", { class: "subtitle", text: "Platforms" }) : null,
@@ -141,24 +167,79 @@ function renderFilters() {
 
 // ---------- Grid ----------
 
-function visibleGames() {
+/** Games in the current sidebar filter and search, before the genre filter
+ * (the genre list offers what is in this view). */
+function filteredGames({ genre = true } = {}) {
   const { kind, value } = state.filter;
   const q = state.search.trim().toLowerCase();
-  const list = state.games.filter((g) => {
+  return state.games.filter((g) => {
+    if (genre && state.genre && !(g.info?.genres || []).includes(state.genre)) return false;
     if (g.hidden !== (kind === "hidden")) return false;
     if (kind === "fav" && !g.favorite) return false;
     if (kind === "installed" && !g.installed) return false;
     if (kind === "source" && g.source !== value) return false;
     if (kind === "platform" && g.platform !== value) return false;
-    return !q || g.title.toLowerCase().includes(q) || g.platform.toLowerCase().includes(q);
+    if (kind === "status" && g.status !== value) return false;
+    return !q || g.title.toLowerCase().includes(q) || g.platform.toLowerCase().includes(q)
+      || (g.info?.developers || []).some((d) => d.toLowerCase().includes(q));
   });
+}
+
+function visibleGames() {
+  const list = filteredGames();
   const byTitle = (a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base" });
-  const key = state.sort === "source" ? (g) => sourceName(g.source)
+  const text = state.sort === "source" ? (g) => sourceName(g.source)
     : state.sort === "platform" ? (g) => g.platform
     : state.sort === "installed" ? (g) => (g.installed ? "0" : "1")
     : null;
-  list.sort((a, b) => (key ? key(a).localeCompare(key(b)) : 0) || byTitle(a, b));
+  // Number sorts put the biggest first and games without a value last.
+  const num = state.sort === "recent" ? (g) => g.lastPlayed
+    : state.sort === "playtime" ? (g) => g.playtimeMinutes || null
+    : state.sort === "year" ? (g) => g.info?.year
+    : state.sort === "score" ? (g) => g.info?.criticScore
+    : null;
+  list.sort((a, b) => {
+    if (num) {
+      const x = num(a) ?? -Infinity, y = num(b) ?? -Infinity;
+      if (x !== y) return y - x;
+    } else if (text) {
+      const c = text(a).localeCompare(text(b));
+      if (c) return c;
+    }
+    return byTitle(a, b);
+  });
   return list;
+}
+
+function renderGenres() {
+  const counts = new Map();
+  for (const g of filteredGames({ genre: false })) for (const genre of g.info?.genres || []) counts.set(genre, (counts.get(genre) || 0) + 1);
+  if (state.genre && !counts.has(state.genre)) counts.set(state.genre, 0);
+  const select = $("#genre");
+  select.replaceChildren(
+    el("option", { value: "", text: "All genres" }),
+    ...[...counts].sort((a, b) => a[0].localeCompare(b[0])).map(([genre, n]) => el("option", { value: genre, text: `${genre} (${n})` })),
+  );
+  select.value = state.genre;
+}
+
+/** Recently played games, at the top of the main views. */
+function renderRecent() {
+  const box = $("#recent");
+  const show = ["all", "installed"].includes(state.filter.kind) && !state.search.trim() && !state.genre && !state.selecting;
+  const recent = show
+    ? shown().filter((g) => g.lastPlayed).sort((a, b) => b.lastPlayed - a.lastPlayed).slice(0, 10)
+    : [];
+  box.hidden = recent.length === 0;
+  if (!recent.length) return;
+  box.replaceChildren(
+    el("p", { class: "subtitle", text: "Continue playing" }),
+    el("div", { class: "recent-row" }, recent.map((g) => {
+      const card = makeCard(g);
+      card.append(el("div", { class: "card-sub", text: fmtAgo(g.lastPlayed) }));
+      return card;
+    })),
+  );
 }
 
 function renderGrid() {
@@ -172,6 +253,16 @@ function renderGrid() {
   cardEls.clear();
 
   grid.replaceChildren(...games.map((g) => {
+    const card = makeCard(g);
+    cardEls.set(g.id, card);
+    return card;
+  }));
+  renderGenres();
+  renderRecent();
+  finishGrid(games);
+}
+
+function makeCard(g) {
     const card = el("div", {
       class: "card" + (g.installed ? "" : " not-installed") + (state.selection.has(g.id) ? " selected" : ""),
       role: "listitem", tabindex: "0", "data-id": g.id,
@@ -184,15 +275,15 @@ function renderGrid() {
         if ((e.key === " " || e.key === "Enter") && state.selecting) { e.preventDefault(); cardClick(e, g.id); }
       },
     });
-    cardEls.set(g.id, card);
     const cover = coverBox(g);
     cover.append(el("span", { class: `badge src-${g.source}`, text: sourceName(g.source).toUpperCase() }));
     if (g.platform !== "PC") cover.append(el("span", { class: "badge", style: "top:auto;bottom:6px", text: g.platform }));
     if (g.favorite) cover.append(el("span", { class: "fav", text: "★", "aria-label": "Favourite" }));
     card.append(cover, el("div", { class: "card-title", text: g.title }));
     return card;
-  }));
+}
 
+function finishGrid(games) {
   const empty = $("#empty");
   empty.hidden = games.length > 0;
   if (!games.length) {
@@ -210,6 +301,19 @@ function renderGrid() {
     : state.filter.kind === "source" ? sourceName(state.filter.value) : state.filter.value;
   $("#library-title").textContent = `${label} (${games.length})`;
   renderSelectionBar();
+}
+
+// ---------- Random pick ----------
+
+function pickRandom() {
+  const pool = visibleGames();
+  // Prefer something you can start right now, if this view has any.
+  const playable = pool.filter((g) => g.installed && g.launch.kind !== "none");
+  const from = playable.length ? playable : pool;
+  if (!from.length) return setStatus("Nothing to pick from in this view.");
+  const g = from[Math.floor(Math.random() * from.length)];
+  setStatus(`🎲 How about ${g.title}?`);
+  openDetails(g.id);
 }
 
 // ---------- Multi-select ----------
@@ -331,9 +435,40 @@ async function play(id) {
 
 // ---------- Details dialog ----------
 
+/** Fetched descriptions, by game id, for this session. */
+const detailsCache = new Map();
+let detailsShowing = null;
+
+async function loadDescription(g, target) {
+  let d = detailsCache.get(g.id);
+  if (!d) {
+    try {
+      d = await invoke("game_details", { id: g.id });
+      detailsCache.set(g.id, d);
+    } catch (err) {
+      if (detailsShowing === g.id) target.textContent = `Couldn't load the description: ${err}`;
+      return;
+    }
+    // A Steam game's genres and year arrive with its first details fetch.
+    if (!hasInfo(g.info) && hasInfo(d.info)) {
+      setGames(await invoke("current_library"));
+      if (detailsShowing === g.id) openDetails(g.id);
+      return;
+    }
+  }
+  if (detailsShowing !== g.id) return;
+  target.textContent = d.description || "No description available.";
+  target.classList.toggle("muted", !d.description);
+}
+
+async function setStatusOf(id, status) {
+  await update("bulk_update", { ids: [id], change: { status } }).catch((e) => alert(e));
+}
+
 function openDetails(id) {
   const g = state.games.find((x) => x.id === id);
   if (!g) return;
+  detailsShowing = id;
   const dlg = $("#details-dialog");
   $("#details-heading").textContent = g.title;
   const act = action(g) ?? { label: "No launch target" };
@@ -380,21 +515,49 @@ function openDetails(id) {
     el("button", { class: "button", text: "Close", onclick: close }),
   );
 
+  const info = g.info || {};
+  const facts = [
+    info.year && ["Released", String(info.year)],
+    info.developers?.length && ["Developer", info.developers.join(", ")],
+    info.publishers?.length && ["Publisher", info.publishers.join(", ")],
+    info.criticScore && ["Critics", `${info.criticScore} / 100`],
+  ].filter(Boolean);
+
+  const statusInput = el("input", {
+    type: "text", list: "statuses", value: g.status, placeholder: "Set a status...", "aria-label": "Completion status",
+    onchange: async (e) => {
+      await setStatusOf(g.id, e.target.value.trim());
+      setStatus(e.target.value.trim() ? `${g.title}: ${e.target.value.trim()}.` : `Cleared the status of ${g.title}.`);
+    },
+  });
+  const description = el("p", { class: "description muted", text: "Loading the description..." });
+
   $("#details-body").replaceChildren(
     el("div", { class: "details" },
-      coverBox(g),
+      el("div", {}, coverBox(g),
+        el("p", { class: "stat", text: `⏱ ${fmtPlaytime(g.playtimeMinutes)}` }),
+        g.lastPlayed && el("p", { class: "stat", text: `Last played ${fmtAgo(g.lastPlayed)}` }),
+      ),
       el("div", {},
         el("h2", { text: g.title }),
         el("p", { class: "meta", text: `${g.platform} · ${sourceName(g.source)} · ${g.installed ? "Installed" : "Not installed"}`
           + (g.customized ? " · Edited" : "") + (g.hidden ? " · Hidden" : "") }),
         g.alsoOn?.length && el("p", { class: "meta", text: `Also owned on ${g.alsoOn.map(sourceName).join(", ")}` }),
-        g.installDir && el("p", { class: "meta", style: "color:#b9addb;font-size:14px;user-select:text", text: g.installDir }),
+        el("div", { class: "status-row" }, el("label", { text: "Status" }), statusInput),
+        facts.length && el("dl", { class: "facts" }, facts.map(([k, v]) => [el("dt", { text: k }), el("dd", { text: v })])),
+        info.genres?.length && el("p", { class: "chips" }, info.genres.map((genre) => el("button", {
+          class: "chip", text: genre, title: `Show all ${genre} games`,
+          onclick: () => { close(); state.genre = genre; render(); },
+        }))),
+        description,
         g.notes && el("p", { class: "notes", text: g.notes }),
+        g.installDir && el("p", { class: "meta path", text: g.installDir }),
         buttons,
       ),
     ),
   );
   if (!dlg.open) dlg.showModal();
+  loadDescription(g, description);
 }
 
 // ---------- Add / edit dialog ----------
@@ -536,9 +699,20 @@ function init() {
   $("#accounts-form").addEventListener("submit", saveAccounts);
   $("#accounts-cancel").addEventListener("click", () => $("#accounts-dialog").close());
   $("#steam-key-page").addEventListener("click", () => invoke("open_steam_key_page"));
-  $("#btn-start").addEventListener("click", () => { state.filter = { kind: "all", value: null }; state.search = ""; $("#search").value = ""; render(); });
+  $("#btn-start").addEventListener("click", () => {
+    state.filter = { kind: "all", value: null };
+    state.search = "";
+    state.genre = "";
+    $("#search").value = "";
+    render();
+  });
 
   $("#search").addEventListener("input", (e) => { state.search = e.target.value; renderGrid(); });
+  $("#genre").addEventListener("change", (e) => { state.genre = e.target.value; renderGrid(); });
+  $("#btn-random").addEventListener("click", pickRandom);
+  $("#statuses").replaceChildren(...STATUSES.map((s) => el("option", { value: s })));
+  // A timed session of a custom game ended: show its new playtime.
+  window.__TAURI__.event.listen("library-changed", async () => setGames(await invoke("current_library")));
 
   $("#btn-select").addEventListener("click", () => setSelecting(!state.selecting));
   $("#sel-all").addEventListener("click", selectAllVisible);
@@ -547,6 +721,10 @@ function init() {
   $("#sel-platform-apply").addEventListener("click", () => {
     const platform = $("#sel-platform").value.trim();
     bulk({ platform }, (n) => `Set the platform of ${plural(n)} to ${platform}.`);
+  });
+  $("#sel-status-apply").addEventListener("click", () => {
+    const status = $("#sel-status").value.trim();
+    bulk({ status }, (n) => status ? `Set ${plural(n)} to ${status}.` : `Cleared the status of ${plural(n)}.`);
   });
   $("#sel-platform").addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !$("#sel-platform-apply").disabled) $("#sel-platform-apply").click();

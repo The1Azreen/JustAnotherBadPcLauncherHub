@@ -35,7 +35,9 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 240px 1fr;
+  /* minmax(0, ...) stops wide content (the Continue playing row) from
+     stretching the library past the window's edge. */
+  grid-template-columns: 240px minmax(0, 1fr);
   gap: 16px;
   padding: 16px;
 }
@@ -266,6 +268,56 @@ dialog::backdrop { background: rgba(13, 8, 32, 0.7); }
   grid-template-columns: 200px 1fr;
   gap: 16px;
 }
+.details .stat { margin: 8px 0 0; font-size: 15px; color: var(--lilith-inner-color); }
+.status-row { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; }
+.status-row label { font-size: 15px; color: var(--lilith-username-color); }
+.status-row input { width: 200px; }
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 12px;
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+.facts dt { color: var(--lilith-username-color); }
+.facts dd { margin: 0; user-select: text; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.chip {
+  font: inherit;
+  font-size: 13px;
+  padding: 1px 8px;
+  border: 2px solid var(--lilith-border-color);
+  background: var(--lilith-inactive-color);
+  color: var(--lilith-window-text-color);
+}
+.chip:hover { background: var(--lilith-inner-color); color: var(--ink); }
+.description {
+  max-height: 180px;
+  overflow: auto;
+  margin: 0 0 12px;
+  font-size: 15px;
+  line-height: 1.45;
+  white-space: pre-line;
+  user-select: text;
+}
+.muted { color: #b9addb; }
+.details .meta.path { color: #b9addb; font-size: 14px; user-select: text; }
+
+/* ---------- Continue playing ---------- */
+
+.recent { margin-bottom: 14px; min-width: 0; }
+.recent-row {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 120px;
+  gap: 14px;
+  overflow-x: auto;
+  padding: 2px 12px 12px 2px;
+}
+.recent-row .card { content-visibility: visible; }
+.recent-row .card-title { font-size: 13px; }
+.card-sub { font-size: 12px; color: var(--lilith-inner-color); }
+#genre { max-width: 190px; }
 .details .cover { width: 200px; }
 .details h2 {
   margin: 0 0 4px;

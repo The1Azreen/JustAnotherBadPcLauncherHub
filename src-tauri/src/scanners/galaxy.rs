@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use rusqlite::{Connection, OpenFlags};
 use serde::Deserialize;
 
-use crate::model::{Game, Launch, Source};
+use crate::model::{parse_utc, year_of, Game, Info, Launch, Source};
 
 #[derive(Default)]
 pub struct Galaxy {
@@ -19,6 +19,10 @@ pub struct Galaxy {
     pub covers: HashMap<String, String>,
     /// releaseKey -> title
     pub titles: HashMap<String, String>,
+    /// releaseKey -> (minutes played, last played as Unix seconds)
+    pub times: HashMap<String, (u64, Option<i64>)>,
+    /// releaseKey -> genres, year and so on
+    pub info: HashMap<String, Info>,
 }
 
 pub fn db_path() -> PathBuf {
@@ -60,13 +64,18 @@ fn read(prefix: &str) -> Result<Galaxy, rusqlite::Error> {
     let mut stmt = conn.prepare(
         "SELECT gp.releaseKey, t.type, gp.value
          FROM GamePieces gp JOIN GamePieceTypes t ON gp.gamePieceTypeId = t.id
-         WHERE t.type IN ('originalImages', 'title') AND gp.releaseKey LIKE ?1 ESCAPE '\\'",
+         WHERE t.type IN ('originalImages', 'title', 'meta') AND gp.releaseKey LIKE ?1 ESCAPE '\\'",
     )?;
     let rows = stmt.query_map([format!("{prefix}\\_%")], |r| {
         Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
     })?;
     for row in rows.flatten() {
         let (key, kind, value) = row;
+        if kind == "meta" {
+            let info = info_from_meta(Some(&value), &key);
+            out.info.insert(key, info);
+            continue;
+        }
         match kind.as_str() {
             "originalImages" => {
                 if let Ok(Images { vertical_cover: Some(url) }) = serde_json::from_str(&value) {
@@ -81,7 +90,35 @@ fn read(prefix: &str) -> Result<Galaxy, rusqlite::Error> {
             _ => {}
         }
     }
+
+    let like = format!("{prefix}\\_%");
+    let mut stmt = conn.prepare(
+        "SELECT releaseKey, MAX(minutesInGame) FROM GameTimes WHERE releaseKey LIKE ?1 ESCAPE '\\' GROUP BY releaseKey",
+    )?;
+    for (key, minutes) in stmt
+        .query_map([&like], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?
+        .flatten()
+    {
+        out.times.entry(key).or_insert((0, None)).0 = minutes.max(0) as u64;
+    }
+    let mut stmt = conn.prepare(
+        "SELECT gameReleaseKey, MAX(lastPlayedDate) FROM LastPlayedDates WHERE gameReleaseKey LIKE ?1 ESCAPE '\\' GROUP BY gameReleaseKey",
+    )?;
+    for (key, last) in stmt
+        .query_map([&like], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+        .flatten()
+    {
+        out.times.entry(key).or_insert((0, None)).1 = parse_utc(&last);
+    }
     Ok(out)
+}
+
+impl Galaxy {
+    /// Playtime, last played and info for a release, as fields to fill in.
+    pub fn details(&self, key: &str) -> (u64, Option<i64>, Info) {
+        let (minutes, last) = self.times.get(key).copied().unwrap_or((0, None));
+        (minutes, last, self.info.get(key).cloned().unwrap_or_default())
+    }
 }
 
 /// Every game you own on the accounts linked in GOG Galaxy (GOG, Epic, PSN,
@@ -108,7 +145,11 @@ fn read_owned(path: &std::path::Path) -> Result<Vec<super::Owned>, rusqlite::Err
            (SELECT gp.value FROM GamePieces gp JOIN GamePieceTypes t ON gp.gamePieceTypeId = t.id
              WHERE t.type = 'originalImages' AND gp.releaseKey = lr.releaseKey LIMIT 1),
            (SELECT gp.value FROM GamePieces gp JOIN GamePieceTypes t ON gp.gamePieceTypeId = t.id
-             WHERE t.type = 'allGameReleases' AND gp.releaseKey = lr.releaseKey LIMIT 1)
+             WHERE t.type = 'allGameReleases' AND gp.releaseKey = lr.releaseKey LIMIT 1),
+           (SELECT gp.value FROM GamePieces gp JOIN GamePieceTypes t ON gp.gamePieceTypeId = t.id
+             WHERE t.type = 'meta' AND gp.releaseKey = lr.releaseKey LIMIT 1),
+           (SELECT MAX(minutesInGame) FROM GameTimes g WHERE g.releaseKey = lr.releaseKey),
+           (SELECT MAX(lastPlayedDate) FROM LastPlayedDates l WHERE l.gameReleaseKey = lr.releaseKey)
          FROM LibraryReleases lr
          JOIN ReleaseProperties rp ON rp.releaseKey = lr.releaseKey
          WHERE rp.isDlc = 0 AND rp.isVisibleInLibrary = 1
@@ -121,11 +162,14 @@ fn read_owned(path: &std::path::Path) -> Result<Vec<super::Owned>, rusqlite::Err
             r.get::<_, Option<String>>(1)?,
             r.get::<_, Option<String>>(2)?,
             r.get::<_, Option<String>>(3)?,
+            r.get::<_, Option<String>>(4)?,
+            r.get::<_, Option<i64>>(5)?,
+            r.get::<_, Option<String>>(6)?,
         ))
     })?;
 
     let mut games = Vec::new();
-    for (key, title, images, releases) in rows.flatten() {
+    for (key, title, images, releases, meta, minutes, last_played) in rows.flatten() {
         let Some(title) = title.and_then(|t| serde_json::from_str::<Title>(&t).ok()).map(|t| t.title) else {
             continue;
         };
@@ -153,10 +197,63 @@ fn read_owned(path: &std::path::Path) -> Result<Vec<super::Owned>, rusqlite::Err
             hidden: false,
             customized: false,
             favorite: false,
+            playtime_minutes: minutes.unwrap_or(0).max(0) as u64,
+            last_played: last_played.as_deref().and_then(parse_utc),
+            info: info_from_meta(meta.as_deref(), &key),
+            ..Default::default()
         };
         games.push(super::Owned { game, aliases });
     }
     Ok(games)
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct Meta {
+    #[serde(default)]
+    genres: Vec<String>,
+    #[serde(default)]
+    developers: Vec<String>,
+    #[serde(default)]
+    publishers: Vec<String>,
+    release_date: Option<i64>,
+    critics_score: Option<f64>,
+}
+
+fn info_from_meta(meta: Option<&str>, key: &str) -> Info {
+    let m: Meta = meta.and_then(|m| serde_json::from_str(m).ok()).unwrap_or_default();
+    Info {
+        genres: m.genres,
+        developers: m.developers,
+        publishers: m.publishers,
+        year: m.release_date.map(year_of),
+        critic_score: m.critics_score.map(|s| s.round().clamp(0.0, 100.0) as u8),
+        galaxy_key: Some(key.to_string()),
+    }
+}
+
+/// A release's description, for the details page. Read on demand, since
+/// descriptions for a whole library would make every update heavy.
+pub fn summary(key: &str) -> Option<String> {
+    #[derive(Deserialize)]
+    struct Summary {
+        summary: String,
+    }
+    let conn = Connection::open_with_flags(
+        db_path(),
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .ok()?;
+    let value: String = conn
+        .query_row(
+            "SELECT gp.value FROM GamePieces gp JOIN GamePieceTypes t ON gp.gamePieceTypeId = t.id
+             WHERE t.type = 'summary' AND gp.releaseKey = ?1 LIMIT 1",
+            [key],
+            |r| r.get(0),
+        )
+        .ok()?;
+    let text = serde_json::from_str::<Summary>(&value).ok()?.summary;
+    Some(text.trim().to_string()).filter(|t| !t.is_empty())
 }
 
 #[derive(Deserialize)]

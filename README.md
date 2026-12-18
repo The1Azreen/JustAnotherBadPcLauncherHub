@@ -22,7 +22,14 @@ and the page in `ui/` is plain HTML, CSS and JavaScript (no bundler).
 - **Custom entries** for anything else: an emulator with arguments, any .exe,
   a launcher link, or nothing at all (a catalogue entry for a PS5 or Switch
   game you own). Each can have its own cover image, platform and notes.
-- Favourites, search, filtering by launcher or platform, and sorting.
+- **Game pages**: playtime and last played (from Steam's own files, GOG
+  Galaxy, the Steam Web API, and sessions the hub times for custom games),
+  your completion status, genres, developer, publisher, release year, critic
+  score and a description (from Galaxy, or Steam's store for Steam games).
+- A **Continue playing** row, a 🎲 random pick, and sorting by recently
+  played, most played, release year or critic score.
+- Favourites, search, filters by launcher, platform, status or genre, and
+  multi-select for changing many games at once.
 - Double-click a cover to play; single-click for details.
 
 Your custom entries and favourites are saved in
