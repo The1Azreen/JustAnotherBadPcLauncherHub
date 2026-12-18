@@ -197,6 +197,21 @@
 .sel-count { font-weight: 700; color: var(--lilith-inner-color); margin-right: auto; }
 .sel-group { display: flex; gap: 4px; }
 .sel-group input { width: 150px; }
+.sel-group select { max-width: 180px; }
+
+/* ---------- Collections ---------- */
+
+.collbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; }
+.collbar-hint { margin-right: auto; color: #b9addb; font-size: 14px; }
+.filter.new-collection { color: #b9addb; }
+.filter.new-collection:hover { color: var(--lilith-window-text-color); }
+.chip.in { background: var(--lilith-inner-color); color: var(--ink); border-color: var(--lilith-inner-color); }
+.chip.add { border-style: dashed; color: #b9addb; }
+.coll-row { display: flex; align-items: baseline; gap: 8px; margin: 0 0 12px; }
+.coll-row > label { font-size: 15px; color: var(--lilith-username-color); flex: none; }
+.coll-row .chips { margin: 0; }
+.name-form { display: grid; gap: 10px; min-width: min(420px, 80vw); }
+.name-form .error { margin: 0; }
 
 /* An empty tick box on every cover while selecting; filled when selected. */
 body.selecting .cover::after {

@@ -29,6 +29,18 @@ pub struct Library {
     /// Emulators you set up, whose folders each rescan looks through.
     #[serde(default)]
     pub emulators: Vec<Emulator>,
+    /// Your own shelves of games, in the order you made them.
+    #[serde(default)]
+    pub collections: Vec<Collection>,
+}
+
+/// A named list of games you put together, by game id.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Collection {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub games: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone)]
@@ -156,12 +168,62 @@ impl Library {
             if let Some(o) = self.overrides.get(&g.id) {
                 o.apply(g);
             }
+            g.collections = self.collections.iter().filter(|c| c.games.contains(&g.id)).map(|c| c.id.clone()).collect();
             if let Some(r) = self.play_log.get(&g.id) {
                 g.playtime_minutes += r.extra_minutes(g.playtime_minutes, g.last_played);
                 g.timed_minutes = r.timed_minutes();
                 g.last_played = g.last_played.max(Some(r.last_played));
             }
         }
+    }
+
+    /// Adds a collection; the name must be new (ignoring case).
+    pub fn create_collection(&mut self, id: String, name: &str, games: Vec<String>) -> Result<(), String> {
+        let name = self.collection_name(name, None)?;
+        let mut c = Collection { id, name, games: Vec::new() };
+        add_unique(&mut c.games, games);
+        self.collections.push(c);
+        Ok(())
+    }
+
+    pub fn rename_collection(&mut self, id: &str, name: &str) -> Result<(), String> {
+        let name = self.collection_name(name, Some(id))?;
+        self.collection(id)?.name = name;
+        Ok(())
+    }
+
+    pub fn delete_collection(&mut self, id: &str) {
+        self.collections.retain(|c| c.id != id);
+    }
+
+    /// Puts games in a collection, or takes them out.
+    pub fn set_in_collection(&mut self, id: &str, games: Vec<String>, add: bool) -> Result<(), String> {
+        let c = self.collection(id)?;
+        if add {
+            add_unique(&mut c.games, games);
+        } else {
+            c.games.retain(|g| !games.contains(g));
+        }
+        Ok(())
+    }
+
+    fn collection(&mut self, id: &str) -> Result<&mut Collection, String> {
+        self.collections.iter_mut().find(|c| c.id == id).ok_or_else(|| "That collection no longer exists.".to_string())
+    }
+
+    fn collection_name(&self, name: &str, renaming: Option<&str>) -> Result<String, String> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err("Give the collection a name.".into());
+        }
+        if name.chars().count() > 60 {
+            return Err("Keep the name to 60 characters or fewer.".into());
+        }
+        let taken = self.collections.iter().any(|c| Some(c.id.as_str()) != renaming && c.name.to_lowercase() == name.to_lowercase());
+        if taken {
+            return Err(format!("You already have a collection called \"{name}\"."));
+        }
+        Ok(name.to_string())
     }
 
     /// Whether any custom game or override still uses this cover.
@@ -192,6 +254,15 @@ impl Library {
     }
 }
 
+/// Appends the games not already in the list, keeping their order.
+fn add_unique(list: &mut Vec<String>, games: Vec<String>) {
+    for g in games {
+        if !list.contains(&g) {
+            list.push(g);
+        }
+    }
+}
+
 /// Writes to a temporary file and renames it over the old one, so a crash
 /// mid-write never leaves a half-written file.
 pub fn write_atomic(path: &Path, text: &str) -> Result<(), String> {
@@ -213,6 +284,32 @@ pub fn load_scan_cache(path: &Path) -> Option<Vec<Game>> {
 mod tests {
     use super::*;
     use crate::model::{Launch, Source};
+
+    #[test]
+    fn collections_hold_each_game_once_and_names_stay_unique() {
+        let mut lib = Library::default();
+        lib.create_collection("c1".into(), "  Co-op  ", vec!["a".into(), "b".into(), "a".into()]).unwrap();
+        assert_eq!(lib.collections[0].name, "Co-op");
+        assert_eq!(lib.collections[0].games, ["a", "b"]);
+        assert!(lib.create_collection("c2".into(), "co-OP", vec![]).is_err());
+        assert!(lib.create_collection("c2".into(), "   ", vec![]).is_err());
+        lib.create_collection("c2".into(), "Short", vec![]).unwrap();
+        assert!(lib.rename_collection("c2", "Co-op").is_err());
+        lib.rename_collection("c1", "CO-OP").unwrap(); // its own name, recased
+        lib.set_in_collection("c1", vec!["c".into(), "b".into()], true).unwrap();
+        assert_eq!(lib.collections[0].games, ["a", "b", "c"]);
+        lib.set_in_collection("c1", vec!["a".into()], false).unwrap();
+
+        let mut games = vec![game()];
+        games[0].id = "b".into();
+        lib.decorate(&mut games);
+        assert_eq!(games[0].collections, ["c1"]);
+
+        lib.delete_collection("c1");
+        assert!(lib.set_in_collection("c1", vec![], true).is_err());
+        lib.decorate(&mut games);
+        assert!(games[0].collections.is_empty());
+    }
 
     #[test]
     fn a_session_counts_until_the_launcher_has_seen_it() {

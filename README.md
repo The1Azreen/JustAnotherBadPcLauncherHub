@@ -48,6 +48,9 @@ and the page in `ui/` is plain HTML, CSS and JavaScript (no bundler).
   launchers you've linked there.
 - A **Continue playing** row, a 🎲 random pick, and sorting by recently
   played, most played, release year, critic score or achievements.
+- **Collections**: your own shelves, like "Co-op with friends" or "Short
+  games", in the sidebar and as tabs in fullscreen mode. Add a game from its
+  page, or many at once with Select.
 - Favourites, search, filters by launcher, platform, status or genre, and
   multi-select for changing many games at once.
 - Double-click a cover to play; single-click for details.
@@ -80,7 +83,13 @@ and the page in `ui/` is plain HTML, CSS and JavaScript (no bundler).
 | --- | --- |
 | ![The Emulators dialog listing Dolphin, melonDS, RetroArch, RPCS3 and Flycast](docs/screenshots/emulators.jpg) | ![Editing Dolphin: program, platform, arguments, file types and folders](docs/screenshots/emulator-edit.jpg) |
 
-**Multi-select** changes the platform, status, favourite or hidden state of many games at once.
+**Collections** sit in the sidebar; a game's page shows which it's in, and adds it to more with a click.
+
+| A collection | On a game's page |
+| --- | --- |
+| ![The Co-op with friends collection holding three games](docs/screenshots/collections.jpg) | ![Collection chips on Halo: The Master Chief Collection's page](docs/screenshots/collection-details.jpg) |
+
+**Multi-select** changes the platform, status, collections, favourite or hidden state of many games at once.
 
 ![Four games selected, with the bulk change bar above the grid](docs/screenshots/select.jpg)
 

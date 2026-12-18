@@ -58,6 +58,11 @@
               <option value="platform">By platform</option>
             </select>
           </div>
+          <div class="collbar" id="collbar" hidden>
+            <span class="collbar-hint" id="collbar-hint"></span>
+            <button class="button" id="coll-rename">Rename</button>
+            <button class="button" id="coll-delete" title="Delete this collection. Its games stay in your library.">Delete collection</button>
+          </div>
           <div class="selbar" id="selbar" hidden>
             <span id="sel-count" class="sel-count"></span>
             <button class="button" id="sel-all" title="Ctrl+A">Select all</button>
@@ -69,6 +74,11 @@
             <span class="sel-group">
               <input type="text" id="sel-status" list="statuses" placeholder="Status (empty clears)" aria-label="Status for the selected games">
               <button class="button" id="sel-status-apply" data-needs-selection>Set status</button>
+            </span>
+            <span class="sel-group">
+              <select id="sel-coll" aria-label="Collection for the selected games"></select>
+              <button class="button" id="sel-coll-add" data-needs-selection>Add to</button>
+              <button class="button" id="sel-coll-remove" data-needs-selection>Remove from</button>
             </span>
             <button class="button" id="sel-hide" data-needs-selection>Hide</button>
             <button class="button" id="sel-fav" data-needs-selection>★ Favourite</button>
@@ -97,6 +107,22 @@
   <dialog class="window" id="details-dialog">
     <div class="title"><span id="details-heading">Game</span></div>
     <div class="content" id="details-body"></div>
+  </dialog>
+
+  <!-- Naming a collection -->
+  <dialog class="window" id="name-dialog">
+    <div class="title"><span id="name-heading">New collection</span></div>
+    <div class="content">
+      <form id="name-form" class="name-form" autocomplete="off">
+        <input type="text" id="name-input" maxlength="60" required aria-label="Collection name" placeholder="Co-op with friends, Short games...">
+        <p class="error" id="name-error" hidden></p>
+        <div class="buttons">
+          <span class="spacer"></span>
+          <button class="button primary" type="submit" id="name-ok">Create</button>
+          <button class="button" type="button" id="name-cancel">Cancel</button>
+        </div>
+      </form>
+    </div>
   </dialog>
 
   <!-- Add / edit a custom game -->

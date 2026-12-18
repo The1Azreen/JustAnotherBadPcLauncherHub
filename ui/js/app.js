@@ -46,6 +46,8 @@ function action(g) {
 
 const state = {
   games: [],
+  /** Your collections: { id, name, games }. */
+  collections: [],
   /** Ids of games running now, whose sessions the hub is timing. */
   playing: new Set(),
   warnings: [],
@@ -159,6 +161,12 @@ function renderFilters() {
     item("★ Favourites", "fav", null, count((g) => g.favorite)),
     item("📊 Stats", "stats", null, ""),
     hiddenCount > 0 && item("Hidden", "hidden", null, hiddenCount),
+    el("p", { class: "subtitle", text: "Collections" }),
+    sortedCollections().map((c) => item(c.name, "collection", c.id, count((g) => g.collections?.includes(c.id)))),
+    el("button", {
+      class: "filter new-collection", text: "+ New collection",
+      onclick: () => newCollection([], (id) => { state.filter = { kind: "collection", value: id }; render(); }),
+    }),
     statuses.length ? el("p", { class: "subtitle", text: "Status" }) : null,
     statuses.map((s) => item(s, "status", s, count((g) => g.status === s))),
     sources.length ? el("p", { class: "subtitle", text: "Launchers" }) : null,
@@ -183,6 +191,7 @@ function filteredGames({ genre = true } = {}) {
     if (kind === "source" && g.source !== value) return false;
     if (kind === "platform" && g.platform !== value) return false;
     if (kind === "status" && g.status !== value) return false;
+    if (kind === "collection" && !g.collections?.includes(value)) return false;
     return !q || g.title.toLowerCase().includes(q) || g.platform.toLowerCase().includes(q)
       || (g.info?.developers || []).some((d) => d.toLowerCase().includes(q));
   });
@@ -294,6 +303,8 @@ function finishGrid(games) {
   if (!games.length) {
     empty.textContent = state.filter.kind === "hidden"
       ? "Nothing hidden. Hide a game from its details to tidy your library."
+      : state.filter.kind === "collection" && !state.search.trim() && !state.genre
+      ? "This collection is empty. Add games from a game's page, or pick several with Select and use Add to."
       : state.games.length
       ? "No games match. Try another filter or search."
       : "No games found yet. Install some games and press Rescan, link your accounts under Accounts, or add your own with + Add a game (console games welcome).";
@@ -303,8 +314,11 @@ function finishGrid(games) {
     : state.filter.kind === "installed" ? "Installed"
     : state.filter.kind === "hidden" ? "Hidden"
     : state.filter.kind === "fav" ? "Favourites"
-    : state.filter.kind === "source" ? sourceName(state.filter.value) : state.filter.value;
+    : state.filter.kind === "source" ? sourceName(state.filter.value)
+    : state.filter.kind === "collection" ? collectionName(state.filter.value)
+    : state.filter.value;
   $("#library-title").textContent = `${label} (${games.length})`;
+  renderCollectionBar();
   renderSelectionBar();
 }
 
@@ -370,6 +384,8 @@ function renderSelectionBar() {
   $("#sel-hide").textContent = inHidden ? "Unhide" : "Hide";
   bar.querySelectorAll("[data-needs-selection]").forEach((b) => { b.disabled = n === 0; });
   $("#sel-platform-apply").disabled = n === 0 || !$("#sel-platform").value.trim();
+  renderCollectionPicker();
+  $("#sel-coll-remove").disabled = n === 0 || !$("#sel-coll").value;
 }
 
 async function bulk(change, message) {
@@ -447,6 +463,129 @@ async function play(id) {
       : `▶ Launching ${game?.title ?? "game"}...`);
   } catch (err) {
     setStatus(`⚠ ${err}`);
+    alert(err);
+  }
+}
+
+// ---------- Collections ----------
+
+const byName = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true });
+const sortedCollections = () => [...state.collections].sort(byName);
+const collectionName = (id) => state.collections.find((c) => c.id === id)?.name ?? "Collection";
+
+/**
+ * Runs a collection command, then reloads collections and games. Commands
+ * that return the game list hand it back; the rest are followed by a fetch.
+ */
+async function changeCollections(command, args) {
+  const result = await invoke(command, args);
+  state.collections = await invoke("list_collections");
+  // A collection deleted while open: back to the whole library.
+  if (state.filter.kind === "collection" && !state.collections.some((c) => c.id === state.filter.value)) {
+    state.filter = { kind: "all", value: null };
+  }
+  state.sig = null; // a rename changes no game, but the sidebar must redraw
+  setGames(Array.isArray(result) ? result : await invoke("current_library"));
+  return result;
+}
+
+/** The small "name it" dialog. `submit(name)` may throw to show an error. */
+function askName({ heading, button, value = "" }, submit) {
+  const dlg = $("#name-dialog");
+  $("#name-heading").textContent = heading;
+  $("#name-ok").textContent = button;
+  $("#name-input").value = value;
+  $("#name-error").hidden = true;
+  $("#name-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const name = $("#name-input").value.trim();
+    if (!name) return;
+    try {
+      await submit(name);
+      dlg.close();
+    } catch (err) {
+      $("#name-error").textContent = String(err);
+      $("#name-error").hidden = false;
+    }
+  };
+  dlg.showModal();
+  $("#name-input").select();
+}
+
+/** Asks for a name and makes a collection holding `ids`; `then(id)` after. */
+function newCollection(ids, then) {
+  askName({ heading: "New collection", button: "Create" }, async (name) => {
+    const id = await changeCollections("create_collection", { name, ids });
+    setStatus(ids.length ? `Made ${name} with ${plural(ids.length)}.` : `Made ${name}. Add games from their pages, or with Select.`);
+    then?.(id);
+  });
+}
+
+async function toggleInCollection(g, c) {
+  const add = !g.collections?.includes(c.id);
+  try {
+    await changeCollections("set_in_collection", { id: c.id, ids: [g.id], add });
+    setStatus(add ? `Added ${g.title} to ${c.name}.` : `Took ${g.title} out of ${c.name}.`);
+  } catch (err) {
+    alert(err);
+  }
+}
+
+/** Rename and delete, above the grid while a collection is open. */
+function renderCollectionBar() {
+  const open = state.filter.kind === "collection" && state.collections.find((c) => c.id === state.filter.value);
+  $("#collbar").hidden = !open;
+  if (!open) return;
+  $("#collbar-hint").textContent = "Your collection. Sorting and search work here as anywhere.";
+}
+
+function renameOpenCollection() {
+  const c = state.collections.find((x) => x.id === state.filter.value);
+  if (!c) return;
+  askName({ heading: `Rename ${c.name}`, button: "Rename", value: c.name }, async (name) => {
+    await changeCollections("rename_collection", { id: c.id, name });
+    setStatus(`Renamed ${c.name} to ${name}.`);
+  });
+}
+
+async function deleteOpenCollection() {
+  const c = state.collections.find((x) => x.id === state.filter.value);
+  if (!c || !confirm(`Delete the collection "${c.name}"? Its games stay in your library.`)) return;
+  await changeCollections("delete_collection", { id: c.id }).catch((e) => alert(e));
+  setStatus(`Deleted the collection ${c.name}.`);
+}
+
+/** The collection chosen in the selection bar; "" is "New collection...". */
+let pickedCollection = null;
+
+/** The selection bar's collection list, keeping your choice. */
+function renderCollectionPicker() {
+  const pick = $("#sel-coll");
+  const exists = (id) => state.collections.some((c) => c.id === id);
+  const open = state.filter.kind === "collection" ? state.filter.value : null;
+  const choice = pickedCollection === "" ? ""
+    : exists(pickedCollection) ? pickedCollection
+    : exists(open) ? open
+    : sortedCollections()[0]?.id ?? "";
+  pick.replaceChildren(
+    ...sortedCollections().map((c) => el("option", { value: c.id, text: c.name })),
+    el("option", { value: "", text: "New collection..." }),
+  );
+  pick.value = choice;
+}
+
+async function addSelectionToCollection(add) {
+  const ids = [...state.selection];
+  const id = $("#sel-coll").value;
+  if (!ids.length) return;
+  if (!id) {
+    if (add) newCollection(ids, (made) => { pickedCollection = made; renderSelectionBar(); });
+    return;
+  }
+  try {
+    await changeCollections("set_in_collection", { id, ids, add });
+    setStatus(add ? `Added ${plural(ids.length)} to ${collectionName(id)}.` : `Took ${plural(ids.length)} out of ${collectionName(id)}.`);
+  } catch (err) {
     alert(err);
   }
 }
@@ -673,6 +812,21 @@ function openDetails(id) {
           + (g.customized ? " · Edited" : "") + (g.hidden ? " · Hidden" : "") }),
         g.alsoOn?.length && el("p", { class: "meta", text: `Also owned on ${g.alsoOn.map(sourceName).join(", ")}` }),
         el("div", { class: "status-row" }, el("label", { text: "Status" }), statusInput),
+        el("div", { class: "coll-row" }, el("label", { text: "Collections" }), el("p", { class: "chips" },
+          sortedCollections().map((c) => {
+            const isIn = g.collections?.includes(c.id);
+            return el("button", {
+              class: "chip" + (isIn ? " in" : ""), text: (isIn ? "✓ " : "") + c.name,
+              "aria-pressed": isIn ? "true" : "false",
+              title: isIn ? `Take it out of ${c.name}` : `Add it to ${c.name}`,
+              onclick: async () => { await toggleInCollection(g, c); openDetails(g.id); },
+            });
+          }),
+          el("button", {
+            class: "chip add", text: "+ New", title: "Make a collection with this game in it",
+            onclick: () => newCollection([g.id], () => openDetails(g.id)),
+          }),
+        )),
         facts.length && el("dl", { class: "facts" }, facts.map(([k, v]) => [el("dt", { text: k }), el("dd", { text: v })])),
         info.genres?.length && el("p", { class: "chips" }, info.genres.map((genre) => el("button", {
           class: "chip", text: genre, title: `Show all ${genre} games`,
@@ -992,6 +1146,12 @@ function init() {
   $("#search").addEventListener("input", (e) => { state.search = e.target.value; renderGrid(); });
   $("#genre").addEventListener("change", (e) => { state.genre = e.target.value; renderGrid(); });
   $("#btn-random").addEventListener("click", pickRandom);
+  $("#coll-rename").addEventListener("click", renameOpenCollection);
+  $("#coll-delete").addEventListener("click", deleteOpenCollection);
+  $("#name-cancel").addEventListener("click", () => $("#name-dialog").close());
+  $("#sel-coll").addEventListener("change", (e) => { pickedCollection = e.target.value; renderSelectionBar(); });
+  $("#sel-coll-add").addEventListener("click", () => addSelectionToCollection(true));
+  $("#sel-coll-remove").addEventListener("click", () => addSelectionToCollection(false));
   $("#statuses").replaceChildren(...STATUSES.map((s) => el("option", { value: s })));
   listenForSessions();
 
@@ -1042,6 +1202,7 @@ function init() {
 
 /** Shows last launch's library at once, then rescans in the background. */
 async function start() {
+  state.collections = await invoke("list_collections").catch(() => []);
   try {
     const cached = await invoke("cached_library");
     if (cached) {

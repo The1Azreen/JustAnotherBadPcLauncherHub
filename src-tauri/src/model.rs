@@ -95,6 +95,9 @@ pub struct Game {
     /// Achievements unlocked of the game's total, where known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub achievements: Option<Progress>,
+    /// Ids of your collections this game is in (filled in for the page).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub collections: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]

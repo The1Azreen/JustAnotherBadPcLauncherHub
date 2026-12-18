@@ -104,6 +104,10 @@ function makeTabs() {
   tabs.push({ key: "installed", label: "Installed", games: games.filter((g) => g.installed).sort(byRecentThenTitle) });
   const favs = games.filter((g) => g.favorite).sort(byTitle);
   if (favs.length) tabs.push({ key: "fav", label: "★ Favourites", games: favs });
+  for (const c of sortedCollections()) {
+    const inside = games.filter((g) => g.collections?.includes(c.id)).sort(byTitle);
+    if (inside.length) tabs.push({ key: `c:${c.id}`, label: c.name, games: inside });
+  }
   tabs.push({ key: "all", label: "All games", games: [...games].sort(byTitle) });
   const platforms = new Map();
   for (const g of games) platforms.set(g.platform, (platforms.get(g.platform) || 0) + 1);

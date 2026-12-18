@@ -588,6 +588,54 @@ fn launch_game(app: tauri::AppHandle, state: State<'_, AppState>, id: String) ->
     Ok(())
 }
 
+/// Your collections, in the order you made them.
+#[tauri::command]
+fn list_collections(state: State<'_, AppState>) -> Vec<library::Collection> {
+    state.library.lock().unwrap().collections.clone()
+}
+
+/// Makes a collection, holding `ids` to start with. Returns its id.
+#[tauri::command]
+fn create_collection(state: State<'_, AppState>, name: String, ids: Vec<String>) -> Result<String, String> {
+    let mut lib = state.library.lock().unwrap();
+    let id = new_id();
+    lib.create_collection(id.clone(), &name, ids)?;
+    lib.save(&state.library_path)?;
+    Ok(id)
+}
+
+#[tauri::command]
+fn rename_collection(state: State<'_, AppState>, id: String, name: String) -> Result<Vec<Game>, String> {
+    {
+        let mut lib = state.library.lock().unwrap();
+        lib.rename_collection(&id, &name)?;
+        lib.save(&state.library_path)?;
+    }
+    Ok(all_games(&state))
+}
+
+/// Deletes a collection; its games stay in the library.
+#[tauri::command]
+fn delete_collection(state: State<'_, AppState>, id: String) -> Result<Vec<Game>, String> {
+    {
+        let mut lib = state.library.lock().unwrap();
+        lib.delete_collection(&id);
+        lib.save(&state.library_path)?;
+    }
+    Ok(all_games(&state))
+}
+
+/// Puts games in a collection (`add`), or takes them out.
+#[tauri::command]
+fn set_in_collection(state: State<'_, AppState>, id: String, ids: Vec<String>, add: bool) -> Result<Vec<Game>, String> {
+    {
+        let mut lib = state.library.lock().unwrap();
+        lib.set_in_collection(&id, ids, add)?;
+        lib.save(&state.library_path)?;
+    }
+    Ok(all_games(&state))
+}
+
 /// Ids of the games whose sessions are being timed right now.
 #[tauri::command]
 fn playing_now(state: State<'_, AppState>) -> Vec<String> {
@@ -686,6 +734,11 @@ fn main() {
             bulk_update,
             launch_game,
             playing_now,
+            list_collections,
+            create_collection,
+            rename_collection,
+            delete_collection,
+            set_in_collection,
             open_install_dir,
             emulator_presets,
             get_emulators,
