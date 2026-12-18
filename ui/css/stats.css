@@ -1,0 +1,183 @@
+/* The Stats page (js/stats.js). One data hue: #22A9CC, the theme's teal a
+   few steps down so bars sit in the dark-mode lightness band (validated
+   against the #1B1B2F panel); hovered marks lift to the theme teal. Text
+   stays in the theme's text colours, never the bar colour. */
+
+:root {
+  --stat-bar: #22A9CC;
+  --stat-bar-hover: #6DE0F6;
+  --stat-track: #233A55;
+  --stat-grid: #2E2A4A;
+  --stat-muted: #b9addb;
+}
+
+body.show-stats #library .lib-head,
+body.show-stats #recent,
+body.show-stats #grid,
+body.show-stats #empty { display: none; }
+
+#stats { padding: 4px 4px 20px; }
+#stats[hidden] { display: none; }
+
+/* ---------- Headline numbers ---------- */
+
+.stats-head {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) 2.4fr;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+.hero, .tile, .stat-card {
+  background: var(--lilith-window-text-back);
+  border: 2px solid var(--lilith-border-color);
+  box-shadow: 4px 4px 0 #000;
+  padding: 12px 14px;
+}
+.hero { display: flex; flex-direction: column; justify-content: center; }
+.hero-value {
+  font: 56px "Determination", "pixelmplus12", sans-serif;
+  line-height: 1.05;
+  color: var(--lilith-username-color);
+  margin: 4px 0;
+}
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; }
+.tile-label { font-size: 14px; color: var(--stat-muted); }
+.tile-value { font-size: 30px; font-weight: 700; margin: 2px 0; }
+.tile-note { font-size: 13px; color: var(--stat-muted); }
+
+/* ---------- Cards ---------- */
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+.stat-card h3 {
+  margin: 0 0 2px;
+  font: 22px "Determination", "pixelmplus12", sans-serif;
+  color: var(--lilith-window-text-color);
+}
+.stat-sub { margin: 0 0 10px; font-size: 13px; color: var(--stat-muted); }
+.stat-card h3 + .bars, .stat-card h3 + .meters { margin-top: 10px; }
+.stat-empty { color: var(--stat-muted); font-size: 15px; }
+
+/* ---------- Ranked bars and meters ---------- */
+
+.bars, .meters { display: flex; flex-direction: column; gap: 2px; }
+.bar-row, .meter-row {
+  display: grid;
+  /* A fixed value column, so every track in a list has the same length
+     and bar lengths compare truly. */
+  grid-template-columns: minmax(0, 38%) minmax(0, 1fr) 4.6em;
+  align-items: center;
+  gap: 10px;
+  min-height: 26px;
+  padding: 2px 4px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--lilith-window-text-color);
+  background: transparent;
+  border: 0;
+  text-align: left;
+  outline: none;
+}
+.bar-row.pickable, .meter-row.pickable { cursor: var(--cursor-click); }
+.bar-row:hover, .bar-row:focus-visible,
+.meter-row:hover, .meter-row:focus-visible { background: rgba(109, 224, 246, 0.07); }
+.bar-row:focus-visible, .meter-row:focus-visible { outline: 2px dashed var(--lilith-inner-color); outline-offset: 1px; }
+.bar-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-track { display: block; height: 16px; }
+/* Bars grow from the left baseline: square there, a 4px rounded data end. */
+.bar {
+  display: block;
+  height: 100%;
+  background: var(--stat-bar);
+  border-radius: 0 4px 4px 0;
+}
+.bar-row:hover .bar, .bar-row:focus-visible .bar { background: var(--stat-bar-hover); }
+.bar-value { font-size: 14px; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+
+.meter-row { grid-template-columns: minmax(0, 38%) minmax(0, 1fr) 6.6em; }
+.meter-track { display: block; height: 12px; background: var(--stat-track); border-radius: 6px; overflow: hidden; }
+.meter-fill { display: block; height: 100%; background: var(--stat-bar); border-radius: 6px; }
+.meter-row:hover .meter-fill, .meter-row:focus-visible .meter-fill { background: var(--stat-bar-hover); }
+
+/* ---------- Release years ---------- */
+
+.cols-chart {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: 160px auto;
+  column-gap: 8px;
+}
+.cols-axis {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--stat-muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  transform: translateY(6px);
+}
+.cols-plot { position: relative; }
+.gridline { position: absolute; left: 0; right: 0; height: 1px; background: var(--stat-grid); }
+.cols { position: absolute; inset: 0; display: flex; align-items: flex-end; gap: 2px; }
+.col-hit {
+  position: relative;
+  flex: 1;
+  max-width: 24px;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  outline: none;
+}
+.col { display: block; width: 100%; background: var(--stat-bar); border-radius: 4px 4px 0 0; }
+.col-hit:hover .col, .col-hit:focus-visible .col { background: var(--stat-bar-hover); }
+.col-hit:focus-visible { outline: 2px dashed var(--lilith-inner-color); }
+.col-label {
+  position: absolute;
+  left: 50%;
+  transform: translate(-50%, -4px);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.cols-years {
+  grid-column: 2;
+  display: flex;
+  gap: 2px;
+  font-size: 11px;
+  color: var(--stat-muted);
+  margin-top: 4px;
+}
+.cols-years span { flex: 1; max-width: 24px; white-space: nowrap; overflow: visible; }
+.stat-table { border-collapse: collapse; font-size: 14px; margin: 4px 0 8px; }
+.stat-table th, .stat-table td { padding: 2px 14px 2px 0; text-align: left; font-variant-numeric: tabular-nums; }
+.stat-table th { color: var(--stat-muted); font-weight: 400; }
+.stat-toggle { margin-top: 10px; font-size: 14px; }
+
+/* ---------- Tooltip ---------- */
+
+#stats-tip {
+  position: fixed;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 280px;
+  padding: 6px 10px;
+  font-size: 13px;
+  color: var(--stat-muted);
+  background: #0f0f1f;
+  border: 2px solid var(--lilith-border-color);
+  box-shadow: 4px 4px 0 #000;
+  pointer-events: none;
+}
+#stats-tip[hidden] { display: none; }
+#stats-tip strong { font-size: 18px; color: var(--lilith-window-text-color); }
+#stats-tip .tip-extra { font-size: 12px; }
+
+@media (max-width: 900px) {
+  .stats-head { grid-template-columns: 1fr; }
+}

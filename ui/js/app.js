@@ -155,6 +155,7 @@ function renderFilters() {
     item("All games", "all", null, visible.length),
     item("Installed", "installed", null, count((g) => g.installed)),
     item("★ Favourites", "fav", null, count((g) => g.favorite)),
+    item("📊 Stats", "stats", null, ""),
     hiddenCount > 0 && item("Hidden", "hidden", null, hiddenCount),
     statuses.length ? el("p", { class: "subtitle", text: "Status" }) : null,
     statuses.map((s) => item(s, "status", s, count((g) => g.status === s))),
@@ -383,7 +384,17 @@ const plural = (n) => `${n} game${n === 1 ? "" : "s"}`;
 
 function render() {
   renderFilters();
-  renderGrid();
+  // Stats replaces the grid; the toolbar, rows and covers wait underneath.
+  const stats = state.filter.kind === "stats";
+  document.body.classList.toggle("show-stats", stats);
+  $("#stats").hidden = !stats;
+  if (stats) {
+    if (state.selecting) setSelecting(false);
+    $("#library-title").textContent = "Stats";
+    renderStats();
+  } else {
+    renderGrid();
+  }
   // The fullscreen controller view (big.js) follows the same library.
   if (typeof refreshBig === "function") refreshBig();
 }

@@ -42,6 +42,10 @@ and the page in `ui/` is plain HTML, CSS and JavaScript (no bundler).
 - Favourites, search, filters by launcher, platform, status or genre, and
   multi-select for changing many games at once.
 - Double-click a cover to play; single-click for details.
+- **Stats**: total time played, the most played games, hours by launcher
+  and genre, games per platform, how much of each store is installed, your
+  completion statuses and the release years of your library. Click a bar to
+  open that part of the library.
 - **Fullscreen controller mode** for the couch: big covers, tabs for recently
   played, installed, favourites and each platform, and a details sheet with
   Play. Open it with **🎮 Fullscreen mode**, F11, or Start on a controller;
@@ -66,6 +70,10 @@ and the page in `ui/` is plain HTML, CSS and JavaScript (no bundler).
 **Multi-select** changes the platform, status, favourite or hidden state of many games at once.
 
 ![Four games selected, with the bulk change bar above the grid](docs/screenshots/select.jpg)
+
+**Stats** sums up the library; hover a bar for details, click it to see those games.
+
+![Stats: 4,992 hours played, most played games, hours by launcher, genre and platform](docs/screenshots/stats.jpg)
 
 **Fullscreen controller mode** puts one game in focus at a time, over its own blurred cover art.
 
