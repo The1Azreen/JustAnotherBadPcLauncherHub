@@ -16,6 +16,8 @@ pub enum Source {
     Amazon,
     /// Games added by hand in GOG Galaxy.
     Galaxy,
+    /// ROMs and console games found in your emulators' folders.
+    Emulator,
     #[default]
     Custom,
 }
@@ -84,6 +86,9 @@ pub struct Game {
     pub status: String,
     #[serde(default)]
     pub info: Info,
+    /// The emulator that plays it, for emulated games.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub emulator: String,
 }
 
 /// Facts about a game for its details page and filters. Small on purpose:

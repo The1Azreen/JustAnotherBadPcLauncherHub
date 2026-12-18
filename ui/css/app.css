@@ -352,6 +352,24 @@ form.edit .hint { grid-column: 2; margin-top: -6px; font-size: 13px; color: #b9a
 form.edit .buttons { grid-column: 1 / -1; justify-content: flex-end; margin-top: 6px; }
 form.edit [hidden], .content [hidden] { display: none; }
 
+/* ---------- Emulators ---------- */
+
+#emulators-dialog .content { min-width: min(640px, 86vw); }
+.emu-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 4px;
+  border-bottom: 2px dotted var(--lilith-border-color);
+}
+.emu-row .emu-text { flex: 1; min-width: 0; }
+.emu-row .emu-name { font-size: 18px; }
+.emu-row .emu-meta { font-size: 13px; color: #b9addb; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.emu-row .emu-meta.missing { color: var(--lilith-username-color); }
+#e-folders .folder-row { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+#e-folders .folder-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; }
+.badge.src-emulator { background: #F7C948; }
+
 .error {
   margin: 0 0 10px;
   padding: 6px 8px;

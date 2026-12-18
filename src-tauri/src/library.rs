@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::model::Game;
+use crate::scanners::emulators::Emulator;
 
 #[derive(Serialize, Deserialize, Default)]
 pub struct Library {
@@ -25,6 +26,9 @@ pub struct Library {
     /// and minutes for custom games, whose sessions the hub can time.
     #[serde(default)]
     pub play_log: BTreeMap<String, PlayRecord>,
+    /// Emulators you set up, whose folders each rescan looks through.
+    #[serde(default)]
+    pub emulators: Vec<Emulator>,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone)]

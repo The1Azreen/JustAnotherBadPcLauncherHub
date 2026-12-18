@@ -28,6 +28,7 @@
           <div class="actions">
             <button class="button primary" id="btn-add">+ Add a game</button>
             <button class="button" id="btn-accounts">Accounts...</button>
+            <button class="button" id="btn-emulators">Emulators...</button>
             <button class="button" id="btn-rescan">Rescan launchers</button>
           </div>
         </div>
@@ -109,8 +110,12 @@
           <option value="PC"><option value="PS5"><option value="PS4"><option value="PS3">
           <option value="PS2"><option value="PS1"><option value="PSP"><option value="PS Vita">
           <option value="Switch 2"><option value="Switch"><option value="Wii U"><option value="Wii">
-          <option value="GameCube"><option value="N64"><option value="SNES"><option value="3DS">
-          <option value="DS"><option value="Game Boy Advance"><option value="Xbox Series"><option value="Xbox One">
+          <option value="GameCube"><option value="N64"><option value="SNES"><option value="NES"><option value="3DS">
+          <option value="DS"><option value="Game Boy Advance"><option value="Game Boy Color"><option value="Game Boy">
+          <option value="Virtual Boy"><option value="Pokemon Mini">
+          <option value="Dreamcast"><option value="Saturn"><option value="Sega CD"><option value="Genesis">
+          <option value="Master System"><option value="Game Gear"><option value="PC Engine">
+          <option value="Xbox Series"><option value="Xbox One"><option value="Xbox 360"><option value="Xbox">
           <option value="Other">
         </datalist>
 
@@ -181,6 +186,67 @@
         <div class="buttons">
           <button type="button" class="button" id="accounts-cancel">Cancel</button>
           <button type="submit" class="button primary">Save and rescan</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- Emulators: a list, and a form for one emulator -->
+  <dialog class="window" id="emulators-dialog">
+    <div class="title"><span id="emu-heading">Emulators</span></div>
+    <div class="content">
+      <p class="error" id="emu-error" hidden></p>
+      <div id="emu-list-view">
+        <p class="hint" style="margin:0 0 10px">Set up each emulator once, with the folders holding its games. Every rescan lists what's in them, with box art from the libretro thumbnail project.</p>
+        <div id="emu-list"></div>
+        <div class="buttons" style="margin-top:12px">
+          <button type="button" class="button primary" id="emu-add">+ Add an emulator</button>
+          <span class="spacer"></span>
+          <button type="button" class="button" id="emu-close">Close</button>
+        </div>
+      </div>
+      <form class="edit" id="emu-form" autocomplete="off" hidden>
+        <label for="e-preset">Emulator</label>
+        <select id="e-preset"></select>
+
+        <label for="e-exe">Program</label>
+        <div class="row">
+          <input type="text" id="e-exe" placeholder="D:\Emulators\DuckStation\duckstation-qt-x64-ReleaseLTCG.exe">
+          <button type="button" class="button" id="e-pick-exe">Browse...</button>
+        </div>
+        <p class="hint">Picking a known emulator's program fills in the rest.</p>
+
+        <label for="e-name">Name</label>
+        <input type="text" id="e-name" placeholder="DuckStation">
+
+        <label for="e-platform">Platform</label>
+        <input type="text" id="e-platform" list="platforms" placeholder="PS1, Wii, N64...">
+        <p class="hint">Left empty, each game's platform comes from its file type (.gba, .nds...).</p>
+
+        <label for="e-args">Arguments</label>
+        <input type="text" id="e-args" placeholder='"{rom}"'>
+        <p class="hint">{rom} becomes the game's file. RetroArch also names its core here.</p>
+
+        <label for="e-exts">File types</label>
+        <input type="text" id="e-exts" placeholder="iso, chd, cue">
+
+        <label for="e-folder-games">Game folders</label>
+        <select id="e-folder-games">
+          <option value="">None: games are single files</option>
+          <option value="ps3">PS3 games kept as folders (PS3_GAME, PARAM.SFO)</option>
+          <option value="ps4">PS4 games kept as folders (sce_sys, eboot.bin)</option>
+        </select>
+
+        <label>Look in</label>
+        <div>
+          <div id="e-folders"></div>
+          <button type="button" class="button" id="e-add-folder">+ Add a folder...</button>
+        </div>
+        <p class="hint">Subfolders are included. RPCS3's own installed games are found without a folder.</p>
+
+        <div class="buttons">
+          <button type="button" class="button" id="emu-cancel">Back</button>
+          <button type="submit" class="button primary">Save</button>
         </div>
       </form>
     </div>

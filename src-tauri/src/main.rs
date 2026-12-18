@@ -17,6 +17,7 @@ use tauri::{Emitter, Manager, State};
 
 use library::{Library, Override, PlayRecord, Settings};
 use model::{Game, Info, Launch, Source};
+use scanners::emulators::{self, Emulator};
 
 struct AppState {
     library: Mutex<Library>,
@@ -30,6 +31,8 @@ struct AppState {
     /// game is fetched once.
     info_cache: Mutex<HashMap<String, Details>>,
     info_cache_path: PathBuf,
+    /// Cached lists of box art for emulated games, one file per system.
+    art_dir: PathBuf,
 }
 
 /// What a game's details page shows beyond the library list.
@@ -136,11 +139,23 @@ fn allow_steam_art(app: &tauri::AppHandle) {
     }
 }
 
+/// Lets the page show cover images kept next to emulated games (an image
+/// named like the ROM, or a PS3/PS4 game's icon), one file at a time.
+fn allow_local_art(app: &tauri::AppHandle, games: &[Game]) {
+    let scope = app.asset_protocol_scope();
+    for g in games.iter().filter(|g| g.source == Source::Emulator) {
+        for cover in g.covers.iter().filter(|c| !c.starts_with("http")) {
+            let _ = scope.allow_file(cover);
+        }
+    }
+}
+
 /// The library as the last scan left it, for an instant first paint; `None`
 /// on the very first launch. The page rescans straight after.
 #[tauri::command]
-fn cached_library(state: State<'_, AppState>) -> Option<Vec<Game>> {
+fn cached_library(app: tauri::AppHandle, state: State<'_, AppState>) -> Option<Vec<Game>> {
     let cached = library::load_scan_cache(&state.scan_cache_path)?;
+    allow_local_art(&app, &cached);
     {
         let mut scanned = state.scanned.lock().unwrap();
         if scanned.is_empty() {
@@ -152,11 +167,16 @@ fn cached_library(state: State<'_, AppState>) -> Option<Vec<Game>> {
 
 #[tauri::command]
 async fn scan_library(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<ScanView, String> {
-    let settings = state.library.lock().unwrap().settings.clone();
-    let result = tauri::async_runtime::spawn_blocking(move || scanners::scan_all(&settings))
+    let (settings, emulators) = {
+        let lib = state.library.lock().unwrap();
+        (lib.settings.clone(), lib.emulators.clone())
+    };
+    let art_dir = state.art_dir.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || scanners::scan_all(&settings, &emulators, &art_dir))
         .await
         .map_err(|e| e.to_string())?;
     allow_steam_art(&app);
+    allow_local_art(&app, &result.games);
     if let Ok(json) = serde_json::to_string(&result.games) {
         if let Err(err) = library::write_atomic(&state.scan_cache_path, &json) {
             eprintln!("could not save the scan cache: {err}");
@@ -224,6 +244,66 @@ fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<(), S
 #[tauri::command]
 fn open_steam_key_page() -> Result<(), String> {
     launch::open_with_shell("https://steamcommunity.com/dev/apikey")
+}
+
+/// Known emulators, so picking one's program fills in the rest of the form.
+#[tauri::command]
+fn emulator_presets() -> &'static [emulators::Preset] {
+    emulators::PRESETS
+}
+
+#[tauri::command]
+fn get_emulators(state: State<'_, AppState>) -> Vec<Emulator> {
+    state.library.lock().unwrap().emulators.clone()
+}
+
+/// Adds an emulator (empty id) or changes one. The page rescans afterwards.
+#[tauri::command]
+fn save_emulator(state: State<'_, AppState>, emulator: Emulator) -> Result<Vec<Emulator>, String> {
+    let mut e = emulator;
+    e.name = e.name.trim().to_string();
+    e.exe = e.exe.trim().trim_matches('"').to_string();
+    e.args = e.args.trim().to_string();
+    e.platform = e.platform.trim().to_string();
+    let mut exts = Vec::new();
+    for ext in &e.extensions {
+        let ext = ext.trim().trim_start_matches('.').to_lowercase();
+        if !ext.is_empty() && !exts.contains(&ext) {
+            exts.push(ext);
+        }
+    }
+    e.extensions = exts;
+    e.folders = e.folders.iter().map(|f| f.trim().to_string()).filter(|f| !f.is_empty()).collect();
+    if !matches!(e.game_folders.as_str(), "ps3" | "ps4") {
+        e.game_folders.clear();
+    }
+    if e.name.is_empty() {
+        return Err("Give the emulator a name.".into());
+    }
+    if e.exe.is_empty() {
+        return Err("Pick the emulator's program.".into());
+    }
+    if e.extensions.is_empty() && e.game_folders.is_empty() {
+        return Err("List the file types it plays, such as iso, chd.".into());
+    }
+    let mut lib = state.library.lock().unwrap();
+    if e.id.is_empty() {
+        e.id = new_id();
+        lib.emulators.push(e);
+    } else {
+        let slot = lib.emulators.iter_mut().find(|x| x.id == e.id).ok_or("That emulator no longer exists.")?;
+        *slot = e;
+    }
+    lib.save(&state.library_path)?;
+    Ok(lib.emulators.clone())
+}
+
+#[tauri::command]
+fn delete_emulator(state: State<'_, AppState>, id: String) -> Result<Vec<Emulator>, String> {
+    let mut lib = state.library.lock().unwrap();
+    lib.emulators.retain(|e| e.id != id);
+    lib.save(&state.library_path)?;
+    Ok(lib.emulators.clone())
 }
 
 #[tauri::command]
@@ -431,8 +511,9 @@ fn toggle_favorite(state: State<'_, AppState>, id: String) -> Result<Vec<Game>, 
 }
 
 /// Takes an id, not a path, so the page can only start games in the library.
-/// Records the launch as "last played"; for a custom game's program it also
-/// times the session and adds it to the game's playtime when it exits.
+/// Records the launch as "last played"; for a custom game's program or an
+/// emulated game it also times the session and adds it to the game's
+/// playtime when it exits.
 #[tauri::command]
 fn launch_game(app: tauri::AppHandle, state: State<'_, AppState>, id: String) -> Result<(), String> {
     let game = find_game(&state, &id)?;
@@ -442,7 +523,7 @@ fn launch_game(app: tauri::AppHandle, state: State<'_, AppState>, id: String) ->
         lib.play_log.entry(id.clone()).or_default().last_played = now();
         lib.save(&state.library_path)?;
     }
-    if let (Some(mut child), Source::Custom) = (child, game.source) {
+    if let (Some(mut child), Source::Custom | Source::Emulator) = (child, game.source) {
         std::thread::spawn(move || {
             let started = std::time::Instant::now();
             let _ = child.wait();
@@ -530,6 +611,7 @@ fn main() {
                         .unwrap_or_default(),
                 ),
                 info_cache_path: data.join("info-cache.json"),
+                art_dir: data.join("rom-art"),
             });
             // Cached games may show Steam's local art before the first scan.
             allow_steam_art(app.handle());
@@ -552,6 +634,10 @@ fn main() {
             bulk_update,
             launch_game,
             open_install_dir,
+            emulator_presets,
+            get_emulators,
+            save_emulator,
+            delete_emulator,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the launcher");

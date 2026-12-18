@@ -7,7 +7,7 @@ const dialogApi = window.__TAURI__.dialog;
 
 const SOURCE_NAMES = {
   steam: "Steam", epic: "Epic", gog: "GOG", ubisoft: "Ubisoft", ea: "EA",
-  xbox: "Xbox", psn: "PlayStation", amazon: "Amazon", galaxy: "Galaxy", custom: "Custom",
+  xbox: "Xbox", psn: "PlayStation", amazon: "Amazon", galaxy: "Galaxy", emulator: "Emulators", custom: "Custom",
 };
 const sourceName = (s) => SOURCE_NAMES[s] || s;
 
@@ -540,7 +540,8 @@ function openDetails(id) {
       ),
       el("div", {},
         el("h2", { text: g.title }),
-        el("p", { class: "meta", text: `${g.platform} · ${sourceName(g.source)} · ${g.installed ? "Installed" : "Not installed"}`
+        el("p", { class: "meta", text: `${g.platform} · ${g.emulator ? `Plays in ${g.emulator}` : sourceName(g.source)}`
+          + (g.emulator ? "" : ` · ${g.installed ? "Installed" : "Not installed"}`)
           + (g.customized ? " · Edited" : "") + (g.hidden ? " · Hidden" : "") }),
         g.alsoOn?.length && el("p", { class: "meta", text: `Also owned on ${g.alsoOn.map(sourceName).join(", ")}` }),
         el("div", { class: "status-row" }, el("label", { text: "Status" }), statusInput),
@@ -686,6 +687,146 @@ async function saveAccounts(e) {
   }
 }
 
+// ---------- Emulators dialog ----------
+
+const emu = { presets: [], list: [], editing: null, folders: [], changed: false };
+
+async function openEmulators() {
+  if (!emu.presets.length) emu.presets = await invoke("emulator_presets");
+  emu.list = await invoke("get_emulators");
+  emu.changed = false;
+  $("#e-preset").replaceChildren(
+    el("option", { value: "", text: "Other (fill in below)" }),
+    ...emu.presets.map((p, i) => el("option", { value: String(i), text: p.name })),
+  );
+  showEmuList();
+  $("#emulators-dialog").showModal();
+}
+
+function showEmuList() {
+  $("#emu-heading").textContent = "Emulators";
+  $("#emu-error").hidden = true;
+  $("#emu-form").hidden = true;
+  $("#emu-list-view").hidden = false;
+  const games = (e) => state.games.filter((g) => g.source === "emulator" && g.emulator === e.name).length;
+  $("#emu-list").replaceChildren(...[
+    emu.list.length ? null : el("p", { class: "muted", text: "No emulators yet." }),
+    ...emu.list.map((e) => el("div", { class: "emu-row" },
+      el("div", { class: "emu-text" },
+        el("div", { class: "emu-name", text: e.name }),
+        el("div", {
+          class: "emu-meta" + (e.folders.length || e.gameFolders ? "" : " missing"),
+          text: [
+            e.platform || "Platform from file type",
+            e.folders.length ? `${e.folders.length} folder${e.folders.length === 1 ? "" : "s"}` : (e.gameFolders === "ps3" ? "RPCS3's own games" : "No folders yet"),
+            emu.changed ? null : plural(games(e)),
+          ].filter(Boolean).join(" · "),
+          title: e.folders.join("\n"),
+        }),
+      ),
+      el("button", { class: "button", text: "Edit", onclick: () => editEmulator(e) }),
+      el("button", {
+        class: "button", text: "Remove",
+        onclick: async () => {
+          if (!confirm(`Remove ${e.name}? Its games leave the library; the files stay where they are.`)) return;
+          emu.list = await invoke("delete_emulator", { id: e.id });
+          emu.changed = true;
+          showEmuList();
+        },
+      }),
+    )),
+  ].filter(Boolean));
+}
+
+function fillFromPreset(p) {
+  $("#e-name").value = p.name.replace(/ \((Wii|GameCube)\)$/, "");
+  $("#e-platform").value = p.platform;
+  $("#e-args").value = p.args;
+  $("#e-exts").value = p.extensions.join(", ");
+  $("#e-folder-games").value = p.gameFolders;
+}
+
+function editEmulator(e = null) {
+  emu.editing = e;
+  emu.folders = [...(e?.folders ?? [])];
+  $("#emu-heading").textContent = e ? `Edit ${e.name}` : "Add an emulator";
+  $("#emu-error").hidden = true;
+  $("#emu-list-view").hidden = true;
+  $("#emu-form").hidden = false;
+  $("#e-preset").value = "";
+  $("#e-exe").value = e?.exe ?? "";
+  $("#e-name").value = e?.name ?? "";
+  $("#e-platform").value = e?.platform ?? "";
+  $("#e-args").value = e?.args ?? "";
+  $("#e-exts").value = (e?.extensions ?? []).join(", ");
+  $("#e-folder-games").value = e?.gameFolders ?? "";
+  renderEmuFolders();
+  (e ? $("#e-name") : $("#e-preset")).focus();
+}
+
+function renderEmuFolders() {
+  $("#e-folders").replaceChildren(...emu.folders.map((f, i) => el("div", { class: "folder-row" },
+    el("span", { text: f, title: f }),
+    el("button", { type: "button", class: "button", text: "Remove", onclick: () => { emu.folders.splice(i, 1); renderEmuFolders(); } }),
+  )));
+}
+
+/** The known emulators whose program has this file name. */
+function presetsForExe(path) {
+  const file = path.split(/[\\/]/).pop().toLowerCase();
+  return emu.presets.map((p, i) => [p, i]).filter(([p]) => file.startsWith(p.exe));
+}
+
+async function pickEmuExe() {
+  const path = await dialogApi.open({ multiple: false, directory: false, filters: [{ name: "Programs", extensions: ["exe", "bat", "cmd"] }] });
+  if (typeof path !== "string") return;
+  $("#e-exe").value = path;
+  // Fill in the details for a known emulator, unless the chosen one already fits.
+  const matches = presetsForExe(path);
+  const current = emu.presets[Number($("#e-preset").value)];
+  const fits = $("#e-preset").value !== "" && matches.some(([p]) => p === current);
+  if (matches.length && !fits && !emu.editing) {
+    $("#e-preset").value = String(matches[0][1]);
+    fillFromPreset(matches[0][0]);
+  }
+}
+
+async function addEmuFolder() {
+  const dir = await dialogApi.open({ multiple: false, directory: true });
+  if (typeof dir === "string" && !emu.folders.includes(dir)) {
+    emu.folders.push(dir);
+    renderEmuFolders();
+  }
+}
+
+async function saveEmulator(e) {
+  e.preventDefault();
+  const emulator = {
+    id: emu.editing?.id ?? "",
+    name: $("#e-name").value,
+    exe: $("#e-exe").value,
+    args: $("#e-args").value,
+    platform: $("#e-platform").value,
+    extensions: $("#e-exts").value.split(/[\s,;]+/).filter(Boolean),
+    folders: emu.folders,
+    gameFolders: $("#e-folder-games").value,
+  };
+  try {
+    emu.list = await invoke("save_emulator", { emulator });
+    emu.changed = true;
+    showEmuList();
+  } catch (e2) {
+    $("#emu-error").textContent = String(e2);
+    $("#emu-error").hidden = false;
+  }
+}
+
+/** Closing after a change rescans, so the games show up at once. */
+async function closeEmulators() {
+  $("#emulators-dialog").close();
+  if (emu.changed) await scan();
+}
+
 // ---------- Wiring ----------
 
 function init() {
@@ -699,6 +840,18 @@ function init() {
   $("#accounts-form").addEventListener("submit", saveAccounts);
   $("#accounts-cancel").addEventListener("click", () => $("#accounts-dialog").close());
   $("#steam-key-page").addEventListener("click", () => invoke("open_steam_key_page"));
+  $("#btn-emulators").addEventListener("click", openEmulators);
+  $("#emu-add").addEventListener("click", () => editEmulator());
+  $("#emu-close").addEventListener("click", closeEmulators);
+  $("#emulators-dialog").addEventListener("cancel", (e) => { e.preventDefault(); closeEmulators(); });
+  $("#emu-cancel").addEventListener("click", showEmuList);
+  $("#emu-form").addEventListener("submit", saveEmulator);
+  $("#e-pick-exe").addEventListener("click", pickEmuExe);
+  $("#e-add-folder").addEventListener("click", addEmuFolder);
+  $("#e-preset").addEventListener("change", (e) => {
+    const p = emu.presets[Number(e.target.value)];
+    if (e.target.value !== "" && p) fillFromPreset(p);
+  });
   $("#btn-start").addEventListener("click", () => {
     state.filter = { kind: "all", value: null };
     state.search = "";

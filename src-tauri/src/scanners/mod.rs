@@ -6,15 +6,18 @@
 //! Owned-but-not-installed games come from GOG Galaxy's synced libraries and
 //! the Steam Web API, and are merged in by id: an installed copy always wins.
 
+pub mod emulators;
 mod epic;
 mod galaxy;
 mod gog;
 pub mod steam;
+mod rom_art;
 mod steam_api;
 mod ubisoft;
 mod vdf;
 
 use std::collections::HashMap;
+use std::path::Path;
 
 use crate::library::Settings;
 use crate::model::Game;
@@ -42,7 +45,9 @@ pub struct ScanResult {
     pub warnings: Vec<String>,
 }
 
-pub fn scan_all(settings: &Settings) -> ScanResult {
+/// Scans every launcher, the accounts in `settings`, and the folders of
+/// each emulator. `art_dir` keeps the lists of emulated games' box art.
+pub fn scan_all(settings: &Settings, emulators: &[emulators::Emulator], art_dir: &Path) -> ScanResult {
     let mut games = Vec::new();
     let mut warnings = Vec::new();
     for (name, scan) in SCANNERS {
@@ -67,6 +72,7 @@ pub fn scan_all(settings: &Settings) -> ScanResult {
         }
     }
     merge_owned(&mut games, owned);
+    games.extend(emulators::scan(emulators, art_dir, &mut warnings));
 
     // Steam's own records cover games installed or not, with or without a key.
     let steam_times = steam::local_playtimes();
@@ -139,7 +145,7 @@ mod tests {
     #[ignore]
     fn print_local_scan() {
         let settings = crate::library::Settings::default();
-        let result = super::scan_all(&settings);
+        let result = super::scan_all(&settings, &[], &std::env::temp_dir());
         let installed = result.games.iter().filter(|g| g.installed).count();
         println!("{installed} installed, {} owned only", result.games.len() - installed);
         for g in result.games.iter().filter(|g| g.installed || g.playtime_minutes > 0) {
