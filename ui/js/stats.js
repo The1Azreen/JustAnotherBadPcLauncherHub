@@ -175,6 +175,137 @@ function yearChart(games) {
   return [el("p", { class: "stat-sub", text: `${fmtCount(known)} of ${fmtCount(games.length)} games have a known year; most came out in ${peak}.` }), chart, table, toggle];
 }
 
+// ---------- Playtime over time ----------
+
+/** "weeks" or "months", once you pick; until then it follows the history's length. */
+let historyUnit = null;
+/** Whether the history shows as a table instead of a chart. */
+let historyTable = false;
+
+const DAY = 86_400_000;
+const monthName = (d, style = "short") => d.toLocaleDateString(undefined, { month: style });
+const dayMonth = (d) => d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+
+/** The start of the week (Monday) or month holding `d`, local time. */
+function periodStart(d, unit) {
+  const x = new Date(d.getFullYear(), d.getMonth(), unit === "months" ? 1 : d.getDate());
+  if (unit === "weeks") x.setDate(x.getDate() - ((x.getDay() + 6) % 7));
+  return x;
+}
+
+function nextPeriod(d, unit) {
+  return unit === "months" ? new Date(d.getFullYear(), d.getMonth() + 1, 1) : new Date(d.getFullYear(), d.getMonth(), d.getDate() + 7);
+}
+
+/** The last 12 weeks or months: minutes per game in each, and whether the hub was keeping track yet. */
+function periods(history, unit, count = 12) {
+  const since = history.since ? new Date(history.since * 1000) : new Date();
+  const list = [];
+  let start = periodStart(new Date(), unit);
+  for (let i = 0; i < count; i++) {
+    list.unshift({ start, end: nextPeriod(start, unit), minutes: 0, games: new Map() });
+    start = unit === "months" ? new Date(start.getFullYear(), start.getMonth() - 1, 1) : new Date(start.getTime() - 7 * DAY);
+  }
+  for (const p of list) p.tracked = p.end > since;
+  for (const e of history.entries) {
+    const t = new Date(e.t * 1000);
+    const p = list.find((x) => t >= x.start && t < x.end);
+    if (!p) continue;
+    p.minutes += e.m;
+    p.games.set(e.id, (p.games.get(e.id) || 0) + e.m);
+  }
+  return list;
+}
+
+function periodName(p, unit) {
+  return unit === "months"
+    ? p.start.toLocaleDateString(undefined, { month: "long", year: "numeric" })
+    : `Week of ${dayMonth(p.start)}${p.start.getFullYear() === new Date().getFullYear() ? "" : ` ${p.start.getFullYear()}`}`;
+}
+
+/** The games most played in a period, for its tooltip and table row. */
+function topGamesOf(p, n = 3) {
+  const title = (id) => state.games.find((g) => g.id === id)?.title ?? "A removed game";
+  return [...p.games.entries()].sort((a, b) => b[1] - a[1]).slice(0, n).map(([id, m]) => `${title(id)} ${fmtHours(m)}`).join(" · ");
+}
+
+/** Hours per week or month: columns on one baseline, with a table view. */
+function historyChart(history) {
+  const box = el("div", { class: "history" });
+  const draw = () => {
+    const span = history.since ? Date.now() - history.since * 1000 : 0;
+    const unit = historyUnit ?? (span < 90 * DAY ? "weeks" : "months");
+    const list = periods(history, unit);
+    const max = Math.max(...list.map((p) => p.minutes / 60), 0);
+    const ticks = niceTicks(Math.max(max, 1));
+    const top = ticks[ticks.length - 1];
+    const peak = list.reduce((a, b) => (b.minutes > a.minutes ? b : a), list[0]);
+    const thisPeriod = list[list.length - 1];
+    const label = (p, i) => unit === "months"
+      ? (p.start.getMonth() === 0 || i === 0 ? `${monthName(p.start)} ${String(p.start.getFullYear()).slice(2)}` : monthName(p.start))
+      : dayMonth(p.start);
+
+    const chart = el("div", { class: "cols-chart periods" },
+      el("div", { class: "cols-axis" }, [...ticks].reverse().map((t) => el("span", { text: `${fmtCount(t)} h` }))),
+      el("div", { class: "cols-plot" },
+        ticks.map((t) => el("span", { class: "gridline", style: `bottom:${(t / top) * 100}%` })),
+        el("div", { class: "cols" }, list.map((p) => {
+          const name = periodName(p, unit);
+          if (!p.tracked) {
+            const gap = el("span", { class: "col-hit untracked", tabindex: "0", "aria-label": `${name}: before the hub kept track` });
+            return withTip(gap, "Not tracked", name, `The hub has kept history since ${dayMonth(new Date(history.since * 1000))}`);
+          }
+          const col = el("span", { class: "col-hit", tabindex: "0", "aria-label": `${name}: ${fmtHours(p.minutes)}` },
+            p.minutes > 0 && el("span", { class: "col", style: `height:${Math.max(1, (p.minutes / 60 / top) * 100)}%` }),
+            p === peak && p.minutes > 0 && el("span", { class: "col-label", style: `bottom:${(p.minutes / 60 / top) * 100}%`, text: fmtHours(p.minutes) }),
+          );
+          return withTip(col, p.minutes ? fmtHours(p.minutes) : "Nothing played", name, topGamesOf(p) || null);
+        })),
+      ),
+      el("div", { class: "cols-years" }, list.map((p, i) => el("span", { text: label(p, i) }))),
+    );
+    const rows = list.filter((p) => p.tracked).reverse();
+    const table = el("table", { class: "stat-table", hidden: !historyTable },
+      el("thead", {}, el("tr", {}, el("th", { text: unit === "months" ? "Month" : "Week" }), el("th", { text: "Played" }), el("th", { text: "Most played" }))),
+      el("tbody", {}, rows.map((p) => el("tr", {},
+        el("td", { text: periodName(p, unit) }), el("td", { text: p.minutes ? fmtHours(p.minutes) : "-" }), el("td", { text: topGamesOf(p) })))),
+    );
+    chart.hidden = !table.hidden;
+    const pick = (u) => el("button", {
+      class: "button" + (u === unit ? " primary" : ""), text: u === "weeks" ? "Weeks" : "Months", "aria-pressed": String(u === unit),
+      onclick: () => { historyUnit = u; draw(); },
+    });
+    const toggle = el("button", {
+      class: "button", text: table.hidden ? "Show as table" : "Show as chart",
+      onclick: () => { historyTable = !historyTable; draw(); },
+    });
+    const since = new Date(history.since * 1000);
+    const note = history.since
+      ? `${fmtHours(thisPeriod.minutes)} this ${unit === "months" ? "month" : "week"} · history kept since ${dayMonth(since)} ${since.getFullYear()}`
+      : "History starts with the next scan.";
+    box.replaceChildren(
+      el("p", { class: "stat-sub", text: note }),
+      chart, table,
+      el("div", { class: "history-controls" }, pick("weeks"), pick("months"), el("span", { class: "spacer" }), toggle),
+    );
+  };
+  draw();
+  return box;
+}
+
+/** Fetches the history and fills its card; the rest of the page doesn't wait. */
+function historyCard() {
+  const body = el("div", {}, el("p", { class: "stat-sub", text: "Loading..." }));
+  invoke("playtime_history")
+    .then((h) => body.replaceChildren(historyChart(h)))
+    .catch((err) => body.replaceChildren(el("p", { class: "stat-empty", text: `Couldn't load the history: ${err}` })));
+  const c = card("Playtime over time",
+    "Launchers keep only totals, so the hub keeps its own history: what each total grew by between scans, plus the sessions it times. It fills in as you play.",
+    body);
+  c.classList.add("wide");
+  return c;
+}
+
 // ---------- The page ----------
 
 /** Leaves Stats for the library, filtered to what was clicked. */
@@ -229,6 +360,7 @@ function renderStats() {
       ),
     ),
     el("div", { class: "stat-grid" },
+      historyCard(),
       card("Most played", "Your ten games with the most hours", barList(
         topGames.map((g) => [g.title, g.playtimeMinutes]),
         {

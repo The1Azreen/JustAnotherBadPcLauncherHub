@@ -1,6 +1,7 @@
 // No console window behind the app in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod history;
 mod launch;
 mod library;
 mod model;
@@ -38,6 +39,9 @@ struct AppState {
     art_dir: PathBuf,
     /// Games started from the hub whose sessions are being timed, by id.
     playing: Mutex<HashSet<String>>,
+    /// When you played, for playtime over time.
+    history: Mutex<history::History>,
+    history_path: PathBuf,
     /// The update the last check found, ready to install.
     update: Mutex<Option<tauri_plugin_updater::Update>>,
 }
@@ -187,6 +191,13 @@ async fn scan_library(app: tauri::AppHandle, state: State<'_, AppState>) -> Resu
     if let Ok(json) = serde_json::to_string(&result.games) {
         if let Err(err) = library::write_atomic(&state.scan_cache_path, &json) {
             eprintln!("could not save the scan cache: {err}");
+        }
+    }
+    {
+        let mut history = state.history.lock().unwrap();
+        history.record_scan(&result.games, now());
+        if let Err(err) = history.save(&state.history_path) {
+            eprintln!("could not save the playtime history: {err}");
         }
     }
     *state.scanned.lock().unwrap() = result.games;
@@ -584,6 +595,15 @@ fn launch_game(app: tauri::AppHandle, state: State<'_, AppState>, id: String) ->
             if let Err(e) = lib.save(&state.library_path) {
                 eprintln!("could not save the session of {id}: {e}");
             }
+            drop(lib);
+            // A launcher that keeps playtime shows this session as growth at
+            // the next scan; the rest go in the history now.
+            let launcher_counts = state.scanned.lock().unwrap().iter().any(|g| g.id == id && g.playtime_minutes > 0);
+            if !launcher_counts {
+                let mut history = state.history.lock().unwrap();
+                history.record_session(&id, start, minutes);
+                let _ = history.save(&state.history_path);
+            }
         }
         let _ = app.emit("session-ended", serde_json::json!({ "id": id, "minutes": minutes }));
     });
@@ -705,6 +725,20 @@ fn set_in_collection(state: State<'_, AppState>, id: String, ids: Vec<String>, a
     Ok(all_games(&state))
 }
 
+/// The playtime history for the Stats page: when it starts, and each
+/// stretch of play (`t` Unix seconds, game `id`, `m` minutes).
+#[derive(Serialize)]
+struct HistoryView {
+    since: i64,
+    entries: Vec<history::Entry>,
+}
+
+#[tauri::command]
+fn playtime_history(state: State<'_, AppState>) -> HistoryView {
+    let h = state.history.lock().unwrap();
+    HistoryView { since: h.since, entries: h.entries.clone() }
+}
+
 /// Ids of the games whose sessions are being timed right now.
 #[tauri::command]
 fn playing_now(state: State<'_, AppState>) -> Vec<String> {
@@ -782,6 +816,8 @@ fn main() {
                 art_dir: data.join("rom-art"),
                 playing: Mutex::new(HashSet::new()),
                 update: Mutex::new(None),
+                history: Mutex::new(history::History::load(&data.join("playtime-history.json"))),
+                history_path: data.join("playtime-history.json"),
             });
             // Cached games may show Steam's local art before the first scan.
             allow_steam_art(app.handle());
@@ -805,6 +841,7 @@ fn main() {
             bulk_update,
             launch_game,
             playing_now,
+            playtime_history,
             check_update,
             install_update,
             list_collections,

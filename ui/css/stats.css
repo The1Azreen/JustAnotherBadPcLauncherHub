@@ -157,6 +157,23 @@ body.show-stats #empty { display: none; }
 .stat-table th { color: var(--stat-muted); font-weight: 400; }
 .stat-toggle { margin-top: 10px; font-size: 14px; }
 
+/* ---------- Playtime over time ---------- */
+
+.stat-card.wide { grid-column: 1 / -1; }
+.periods .cols, .periods .cols-years { justify-content: space-around; gap: 6px; }
+.periods .col-hit, .periods .cols-years span { max-width: 44px; text-align: center; }
+.periods .cols-years span { overflow: visible; }
+.col-hit.untracked {
+  background: repeating-linear-gradient(135deg, transparent 0 5px, var(--stat-grid) 5px 6px);
+  height: 30%;
+  align-self: flex-end;
+  border-radius: 4px 4px 0 0;
+}
+.history-controls { display: flex; gap: 6px; align-items: center; margin-top: 10px; }
+.history-controls .spacer { flex: 1; }
+.history-controls .button { font-size: 14px; }
+
+
 /* ---------- Tooltip ---------- */
 
 #stats-tip {

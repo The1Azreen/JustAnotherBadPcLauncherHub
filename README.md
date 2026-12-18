@@ -67,10 +67,13 @@ that isn't.
 - Favourites, search, filters by launcher, platform, status or genre, and
   multi-select for changing many games at once.
 - Double-click a cover to play; single-click for details.
-- **Stats**: total time played, the most played games, hours by launcher
+- **Stats**: playtime over time by week or month, total time played, the most played games, hours by launcher
   and genre, games per platform, how much of each store is installed, your
   completion statuses, achievements and the release years of your library. Click a bar to
-  open that part of the library.
+  open that part of the library. Launchers keep only lifetime totals, so the
+  hub keeps its own history from the day you install it: what each total grew
+  by between scans (games started anywhere count), plus the sessions it times
+  for games whose launcher keeps no playtime.
 - **Fullscreen controller mode** for the couch: big covers, tabs for recently
   played, installed, favourites and each platform, and a details sheet with
   Play. Open it with **🎮 Fullscreen mode**, F11, or Start on a controller;
@@ -181,6 +184,7 @@ installed copies can't be sent updates.
 | `src-tauri/src/library.rs` | Loads and saves `library.json` |
 | `src-tauri/src/launch.rs` | Starts programs and opens launcher links |
 | `src-tauri/src/sessions.rs` | Times play sessions by watching the game's folder |
+| `src-tauri/src/history.rs` | Keeps the playtime history behind playtime over time |
 
 ## Adding a launcher
 
