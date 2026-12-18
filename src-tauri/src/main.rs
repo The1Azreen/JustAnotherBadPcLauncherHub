@@ -21,6 +21,8 @@ struct AppState {
     library: Mutex<Library>,
     library_path: PathBuf,
     covers_dir: PathBuf,
+    /// Where each scan is saved for the next launch to show at once.
+    scan_cache_path: PathBuf,
     /// Games from the last scan, so launching does not need a rescan.
     scanned: Mutex<Vec<Game>>,
 }
@@ -99,17 +101,40 @@ fn new_id() -> String {
     format!("{nanos:x}")
 }
 
+/// Lets the page show the cover art Steam has already downloaded.
+fn allow_steam_art(app: &tauri::AppHandle) {
+    if let Some(root) = scanners::steam::root() {
+        let _ = app
+            .asset_protocol_scope()
+            .allow_directory(root.join("appcache").join("librarycache"), true);
+    }
+}
+
+/// The library as the last scan left it, for an instant first paint; `None`
+/// on the very first launch. The page rescans straight after.
+#[tauri::command]
+fn cached_library(state: State<'_, AppState>) -> Option<Vec<Game>> {
+    let cached = library::load_scan_cache(&state.scan_cache_path)?;
+    {
+        let mut scanned = state.scanned.lock().unwrap();
+        if scanned.is_empty() {
+            *scanned = cached;
+        }
+    }
+    Some(all_games(&state))
+}
+
 #[tauri::command]
 async fn scan_library(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<ScanView, String> {
     let settings = state.library.lock().unwrap().settings.clone();
     let result = tauri::async_runtime::spawn_blocking(move || scanners::scan_all(&settings))
         .await
         .map_err(|e| e.to_string())?;
-    // Let the page show the cover art Steam has already downloaded.
-    if let Some(root) = scanners::steam::root() {
-        let _ = app
-            .asset_protocol_scope()
-            .allow_directory(root.join("appcache").join("librarycache"), true);
+    allow_steam_art(&app);
+    if let Ok(json) = serde_json::to_string(&result.games) {
+        if let Err(err) = library::write_atomic(&state.scan_cache_path, &json) {
+            eprintln!("could not save the scan cache: {err}");
+        }
     }
     *state.scanned.lock().unwrap() = result.games;
     Ok(ScanView { games: all_games(&state), warnings: result.warnings })
@@ -398,11 +423,15 @@ fn main() {
                 library: Mutex::new(Library::load(&library_path)),
                 library_path,
                 covers_dir: data.join("covers"),
+                scan_cache_path: data.join("scan-cache.json"),
                 scanned: Mutex::new(Vec::new()),
             });
+            // Cached games may show Steam's local art before the first scan.
+            allow_steam_art(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            cached_library,
             scan_library,
             get_settings,
             save_settings,

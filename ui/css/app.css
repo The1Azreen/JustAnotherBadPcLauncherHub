@@ -73,6 +73,10 @@
 
 /* ---------- Library grid ---------- */
 
+/* Cards reach 10px past their cells to keep room for shadows (see .card);
+   that overflow must not become a sideways scrollbar. */
+#library > .content { overflow-x: hidden; }
+
 #library .toolbar {
   display: flex;
   gap: 8px;
@@ -91,6 +95,14 @@
   flex-direction: column;
   gap: 6px;
   outline: none;
+  /* Off-screen covers skip layout and paint, so a library of a thousand
+     games draws as fast as a screenful. The padding (cancelled by the
+     negative margin) leaves room for the shadow, hover lift and selection
+     outline, which this containment would otherwise clip. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 300px;
+  padding: 6px 10px 10px 6px;
+  margin: -6px -10px -10px -6px;
 }
 .cover {
   position: relative;

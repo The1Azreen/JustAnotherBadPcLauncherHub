@@ -125,17 +125,27 @@ impl Library {
         }
     }
 
-    /// Writes to a temporary file and renames it over the old one, so a crash
-    /// mid-write never leaves a half-written library.
     pub fn save(&self, path: &Path) -> Result<(), String> {
-        if let Some(dir) = path.parent() {
-            fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        }
-        let tmp: PathBuf = path.with_extension("json.tmp");
         let text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
-        fs::write(&tmp, text).map_err(|e| e.to_string())?;
-        fs::rename(&tmp, path).map_err(|e| e.to_string())
+        write_atomic(path, &text)
     }
+}
+
+/// Writes to a temporary file and renames it over the old one, so a crash
+/// mid-write never leaves a half-written file.
+pub fn write_atomic(path: &Path, text: &str) -> Result<(), String> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let tmp: PathBuf = path.with_extension("tmp");
+    fs::write(&tmp, text).map_err(|e| e.to_string())?;
+    fs::rename(&tmp, path).map_err(|e| e.to_string())
+}
+
+/// The last scan's games, so the next launch can show them before rescanning.
+/// It is only a cache: if it is missing or unreadable, the app just scans.
+pub fn load_scan_cache(path: &Path) -> Option<Vec<Game>> {
+    serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
 }
 
 #[cfg(test)]

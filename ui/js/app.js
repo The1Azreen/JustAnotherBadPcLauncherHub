@@ -284,14 +284,25 @@ function render() {
 
 // ---------- Actions ----------
 
+/** Sets the game list, redrawing only if it changed (a rescan usually finds
+ * the same games, and redrawing would reset hover states and reload covers). */
+function setGames(games) {
+  const sig = JSON.stringify(games);
+  if (sig === state.sig) return;
+  state.sig = sig;
+  state.games = games;
+  render();
+}
+
 async function scan() {
   $("#btn-rescan").disabled = true;
-  setStatus("Scanning your launchers...");
+  // With a library already on screen, scanning is quiet: no "Scanning" message
+  // pushing the counts off the taskbar, just the result.
+  if (!state.games.length) setStatus("Scanning your launchers...");
   try {
     const result = await invoke("scan_library");
-    state.games = result.games;
     state.warnings = result.warnings;
-    render();
+    setGames(result.games);
     setStatus(summary());
   } catch (err) {
     setStatus(`⚠ Scan failed: ${err}`);
@@ -302,8 +313,7 @@ async function scan() {
 
 /** Runs a command that returns the updated game list. */
 async function update(command, args) {
-  state.games = await invoke(command, args);
-  render();
+  setGames(await invoke(command, args));
 }
 
 async function play(id) {
@@ -568,7 +578,21 @@ function init() {
 
   tickClock();
   setInterval(tickClock, 10_000);
-  scan();
+  start();
+}
+
+/** Shows last launch's library at once, then rescans in the background. */
+async function start() {
+  try {
+    const cached = await invoke("cached_library");
+    if (cached) {
+      setGames(cached);
+      setStatus(`${summary()} · checking for changes...`);
+    }
+  } catch (err) {
+    console.warn("No cached library:", err);
+  }
+  await scan();
 }
 
 init();
