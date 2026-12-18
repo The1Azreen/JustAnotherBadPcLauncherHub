@@ -590,6 +590,74 @@ async function addSelectionToCollection(add) {
   }
 }
 
+// ---------- Updates ----------
+
+/** What check_update last found: { version, current, notes, date } or null. */
+let pendingUpdate = null;
+let appVersion = "";
+
+/**
+ * Asks GitHub for a newer version. Quiet checks (at startup) only speak up
+ * when there is one; a check you asked for always answers.
+ */
+async function checkForUpdates({ quiet = false } = {}) {
+  if (!quiet) setStatus("Checking for updates...");
+  try {
+    pendingUpdate = await invoke("check_update");
+  } catch (err) {
+    if (!quiet) setStatus(`⚠ ${err}`);
+    return;
+  }
+  const button = $("#btn-update");
+  button.hidden = !pendingUpdate;
+  if (pendingUpdate) {
+    button.textContent = `⬆ Update to v${pendingUpdate.version}`;
+    if (quiet) setStatus(`${summary()} · ⬆ Version ${pendingUpdate.version} is out: Update is at the top of the sidebar's buttons.`);
+    else openUpdate();
+  } else if (!quiet) {
+    setStatus(`You have the latest version, v${appVersion}.`);
+  }
+}
+
+function openUpdate() {
+  const u = pendingUpdate;
+  if (!u) return;
+  $("#update-heading").textContent = `Update to v${u.version}`;
+  const when = u.date ? `, released ${fmtAgo(u.date)}` : "";
+  const playing = state.playing.size ? " A game session is being timed: updating now stops that timer, so it's best to finish playing first." : "";
+  $("#update-summary").textContent = `You have v${u.current}. Version ${u.version} is out${when}. The hub closes, installs it, and opens again.${playing}`;
+  $("#update-notes").textContent = u.notes || "";
+  $("#update-notes").hidden = !u.notes;
+  $("#update-progress").hidden = true;
+  $("#update-error").hidden = true;
+  setUpdateBusy(false);
+  $("#update-dialog").showModal();
+}
+
+function setUpdateBusy(busy) {
+  $("#update-install").disabled = busy;
+  $("#update-later").disabled = busy;
+  $("#update-install").textContent = busy ? "Downloading..." : "Install and restart";
+}
+
+async function installUpdate() {
+  setUpdateBusy(true);
+  const bar = $("#update-progress");
+  bar.hidden = false;
+  bar.removeAttribute("value"); // indeterminate until the size is known
+  $("#update-error").hidden = true;
+  try {
+    await invoke("install_update"); // on success the hub closes and reopens
+  } catch (err) {
+    $("#update-error").textContent = String(err);
+    $("#update-error").hidden = false;
+    bar.hidden = true;
+    setUpdateBusy(false);
+    // The failed attempt used up the found update; look it up again to retry.
+    invoke("check_update").then((u) => { pendingUpdate = u; }).catch(() => {});
+  }
+}
+
 // ---------- Play sessions ----------
 
 const titleOf = (id) => state.games.find((g) => g.id === id)?.title ?? "Game";
@@ -1147,6 +1215,23 @@ function init() {
   $("#genre").addEventListener("change", (e) => { state.genre = e.target.value; renderGrid(); });
   $("#btn-random").addEventListener("click", pickRandom);
   $("#coll-rename").addEventListener("click", renameOpenCollection);
+  $("#btn-version").addEventListener("click", () => checkForUpdates());
+  $("#btn-update").addEventListener("click", openUpdate);
+  $("#update-install").addEventListener("click", installUpdate);
+  $("#update-later").addEventListener("click", () => $("#update-dialog").close());
+  // No closing with Esc while the installer is on its way.
+  $("#update-dialog").addEventListener("cancel", (e) => { if ($("#update-install").disabled) e.preventDefault(); });
+  window.__TAURI__.event.listen("update-progress", ({ payload: { done, total } }) => {
+    const bar = $("#update-progress");
+    if (!total) return;
+    bar.max = total;
+    bar.value = done;
+    $("#update-install").textContent = done >= total ? "Installing..." : `Downloading ${Math.floor((done / total) * 100)}%`;
+  });
+  window.__TAURI__.app.getVersion().then((v) => {
+    appVersion = v;
+    $("#btn-version").textContent = `v${v}`;
+  });
   $("#coll-delete").addEventListener("click", deleteOpenCollection);
   $("#name-cancel").addEventListener("click", () => $("#name-dialog").close());
   $("#sel-coll").addEventListener("change", (e) => { pickedCollection = e.target.value; renderSelectionBar(); });
@@ -1213,6 +1298,7 @@ async function start() {
     console.warn("No cached library:", err);
   }
   await scan();
+  checkForUpdates({ quiet: true });
 }
 
 init();

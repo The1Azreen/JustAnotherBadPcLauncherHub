@@ -28,6 +28,7 @@
         <div class="content">
           <nav id="filters" aria-label="Filter the library"></nav>
           <div class="actions">
+            <button class="button primary" id="btn-update" hidden></button>
             <button class="button primary" id="btn-add">+ Add a game</button>
             <button class="button" id="btn-accounts">Accounts...</button>
             <button class="button" id="btn-emulators">Emulators...</button>
@@ -100,6 +101,8 @@
     <div class="vl"></div>
     <div class="marquee"><span class="marquee-track" id="status">Scanning your launchers...</span></div>
     <div class="vl"></div>
+    <button class="version" id="btn-version" title="Check for updates">v-</button>
+    <div class="vl"></div>
     <span class="site-date" id="clock">--:--</span>
   </footer>
 
@@ -107,6 +110,22 @@
   <dialog class="window" id="details-dialog">
     <div class="title"><span id="details-heading">Game</span></div>
     <div class="content" id="details-body"></div>
+  </dialog>
+
+  <!-- An update from GitHub -->
+  <dialog class="window" id="update-dialog">
+    <div class="title"><span id="update-heading">Update</span></div>
+    <div class="content update-body">
+      <p id="update-summary"></p>
+      <div class="update-notes" id="update-notes" hidden></div>
+      <progress id="update-progress" max="1" value="0" hidden></progress>
+      <p class="error" id="update-error" hidden></p>
+      <div class="buttons">
+        <span class="spacer"></span>
+        <button class="button primary" id="update-install">Install and restart</button>
+        <button class="button" id="update-later">Later</button>
+      </div>
+    </div>
   </dialog>
 
   <!-- Naming a collection -->

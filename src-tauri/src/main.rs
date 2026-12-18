@@ -38,6 +38,8 @@ struct AppState {
     art_dir: PathBuf,
     /// Games started from the hub whose sessions are being timed, by id.
     playing: Mutex<HashSet<String>>,
+    /// The update the last check found, ready to install.
+    update: Mutex<Option<tauri_plugin_updater::Update>>,
 }
 
 /// What a game's details page shows beyond the library list.
@@ -588,6 +590,73 @@ fn launch_game(app: tauri::AppHandle, state: State<'_, AppState>, id: String) ->
     Ok(())
 }
 
+// ---------- Updates ----------
+
+/// A newer version on GitHub, for the page to offer.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateInfo {
+    version: String,
+    current: String,
+    notes: Option<String>,
+    /// Unix seconds.
+    date: Option<i64>,
+}
+
+/// The updater, reading GitHub's latest release. LAUNCHER_HUB_UPDATE_URL
+/// points it elsewhere for testing; whatever it finds must still be signed
+/// with the project's key.
+fn updater(app: &tauri::AppHandle) -> Result<tauri_plugin_updater::Updater, String> {
+    use tauri_plugin_updater::UpdaterExt;
+    let mut builder = app.updater_builder();
+    if let Ok(url) = std::env::var("LAUNCHER_HUB_UPDATE_URL") {
+        let url: tauri::Url = url.parse().map_err(|e| format!("LAUNCHER_HUB_UPDATE_URL: {e}"))?;
+        builder = builder.endpoints(vec![url]).map_err(|e| e.to_string())?;
+    }
+    builder.build().map_err(|e| e.to_string())
+}
+
+/// Asks GitHub whether a newer version is out.
+#[tauri::command]
+async fn check_update(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<Option<UpdateInfo>, String> {
+    let update = updater(&app)?.check().await.map_err(|e| format!("Couldn't check for updates: {e}"))?;
+    let info = update.as_ref().map(|u| UpdateInfo {
+        version: u.version.clone(),
+        current: u.current_version.clone(),
+        notes: u.body.clone().filter(|b| !b.trim().is_empty()),
+        date: u.date.map(|d| d.unix_timestamp()),
+    });
+    *state.update.lock().unwrap() = update;
+    Ok(info)
+}
+
+/// Downloads the update found by `check_update`, checks its signature, and
+/// runs its installer, which closes the hub and opens the new version.
+/// Sends "update-progress" ({ done, total } in bytes) while downloading.
+#[tauri::command]
+async fn install_update(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    let update = state.update.lock().unwrap().take().ok_or("No update is waiting. Check for updates first.")?;
+    let progress = app.clone();
+    let mut done = 0u64;
+    let bytes = update
+        .download(
+            move |chunk, total| {
+                done += chunk as u64;
+                let _ = progress.emit("update-progress", serde_json::json!({ "done": done, "total": total }));
+            },
+            || {},
+        )
+        .await
+        .map_err(|e| match e {
+            tauri_plugin_updater::Error::Minisign(_) | tauri_plugin_updater::Error::SignatureUtf8(_) => {
+                "The download doesn't carry this project's signature, so it wasn't installed.".to_string()
+            }
+            e => format!("Couldn't download the update: {e}"),
+        })?;
+    update.install(bytes).map_err(|e| format!("Couldn't install the update: {e}"))?;
+    app.restart();
+}
+
 /// Your collections, in the order you made them.
 #[tauri::command]
 fn list_collections(state: State<'_, AppState>) -> Vec<library::Collection> {
@@ -692,6 +761,7 @@ fn remove_cover_if_unused(covers_dir: &Path, lib: &Library, cover: &str) {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let data = app.path().app_data_dir()?;
             let library_path = data.join("library.json");
@@ -711,6 +781,7 @@ fn main() {
                 steam_rarity: Mutex::new(HashMap::new()),
                 art_dir: data.join("rom-art"),
                 playing: Mutex::new(HashSet::new()),
+                update: Mutex::new(None),
             });
             // Cached games may show Steam's local art before the first scan.
             allow_steam_art(app.handle());
@@ -734,6 +805,8 @@ fn main() {
             bulk_update,
             launch_game,
             playing_now,
+            check_update,
+            install_update,
             list_collections,
             create_collection,
             rename_collection,

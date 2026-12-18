@@ -8,6 +8,19 @@ and the page in `ui/` is plain HTML, CSS and JavaScript (no bundler).
 
 ![The library: Steam, Epic, GOG, Ubisoft, PlayStation and emulated games together, with a Continue playing row](docs/screenshots/library.jpg)
 
+## Install
+
+Download `Launcher Hub_x.y.z_x64-setup.exe` from the
+[latest release](https://github.com/The1Azreen/JustAnotherBadPcLauncherHub/releases/latest)
+and run it. It installs for your user only, with no admin prompt. The installer
+isn't code-signed yet, so Windows SmartScreen may warn you first: choose
+**More info**, then **Run anyway**.
+
+The hub checks for a new version each time it starts. When there is one, an
+**Update** button appears in the sidebar; click the version number on the
+taskbar to check by hand. Updates are signed, and the hub refuses any download
+that isn't.
+
 ## What it does
 
 - **Scans Steam, Epic, GOG, Ubisoft Connect, the EA app and the Xbox app**
@@ -130,12 +143,32 @@ You need Rust, Node.js and (already on Windows 11) WebView2.
 
 ```sh
 npm install
-npm run dev      # run with a console for logs
-npm run build    # installer in src-tauri/target/release/bundle/nsis/
+npm run dev                    # run with a console for logs
+npm run build -- --no-bundle   # just the app, in src-tauri/target/release/
 ```
+
+A full `npm run build` also makes the installer and its update signature, so
+it needs the signing key: set `TAURI_SIGNING_PRIVATE_KEY` (the key file's
+contents) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
 
 `cd src-tauri && cargo test` runs the tests. To see what the scanners find on
 your PC: `cargo test print_local_scan -- --ignored --nocapture`.
+
+## Releasing
+
+1. Bump `version` in `src-tauri/Cargo.toml` (the app's only version number)
+   and commit.
+2. Tag it with the notes people see in the update dialog, and push the tag:
+   ```sh
+   git tag -a v0.2.0 -m "Collections, session tracking for every launcher"
+   git push origin v0.2.0
+   ```
+3. The **Release** workflow builds the installer, signs the update and
+   publishes the release with the `latest.json` installed copies read.
+
+The workflow needs the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and
+`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Keep a backup of the key: without it,
+installed copies can't be sent updates.
 
 ## Layout
 

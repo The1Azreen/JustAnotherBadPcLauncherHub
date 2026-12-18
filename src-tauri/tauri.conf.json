@@ -1,7 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Launcher Hub",
-  "version": "0.1.0",
   "identifier": "com.the1azreen.launcherhub",
   "build": {
     "frontendDist": "../ui"
@@ -24,19 +23,44 @@
       "csp": "default-src 'self'; img-src 'self' data: asset: http://asset.localhost https:; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src ipc: http://ipc.localhost",
       "assetProtocol": {
         "enable": true,
-        "scope": ["$APPDATA/covers/**"]
+        "scope": [
+          "$APPDATA/covers/**"
+        ]
       }
     }
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
+    "targets": [
+      "nsis"
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "createUpdaterArtifacts": true,
+    "publisher": "The1Azreen",
+    "shortDescription": "One library for all your PC launchers",
+    "homepage": "https://github.com/The1Azreen/JustAnotherBadPcLauncherHub",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDFFNjZCMTU0RDNCNjNENTkKUldSWlBiYlRWTEZtSGhqVUZZaWpvck85cGtMZVpnMkp6NjFaNktvWGpGMW41aXNmRFhsdmVsYXEK",
+      "endpoints": [
+        "https://github.com/The1Azreen/JustAnotherBadPcLauncherHub/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }
