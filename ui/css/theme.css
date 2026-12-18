@@ -1,0 +1,257 @@
+/* Theme ported from the1azreen.neocities.org (css/needy.css + css/main.css):
+   the "lilith" palette, pixel fonts, pink Win95 buttons, the window chrome
+   and the scrolling night sky. */
+
+@font-face {
+  font-family: "pixelmplus12";
+  src: url(../assets/fonts/pixelmplus12-regular-webfont.woff) format("woff");
+  font-weight: 400;
+}
+@font-face {
+  font-family: "pixelmplus12";
+  src: url(../assets/fonts/pixelmplus12-bold-webfont.woff) format("woff");
+  font-weight: 700;
+}
+@font-face {
+  font-family: "Pixelated MS Sans Serif";
+  src: url(../assets/fonts/ms_sans_serif_bold.woff2) format("woff2");
+  font-weight: 700;
+}
+@font-face {
+  font-family: "Determination";
+  src: url(../assets/fonts/determination.woff) format("woff");
+}
+
+:root {
+  --lilith-inactive-color: #2B1B4F;   /* deep purple: window background */
+  --lilith-outer-color: #3C2E7B;      /* indigo: hover / active */
+  --lilith-inner-color: #6DE0F6;      /* teal: highlights */
+  --lilith-border-color: #F7C948;     /* neon yellow: borders */
+  --lilith-window-text-color: #F7C948;
+  --lilith-window-text-back: #1B1B2F; /* dark blue: content panes */
+  --lilith-username-color: #FF6FF2;   /* magenta */
+  --lilith-task-color: #FF6FF2;       /* magenta: taskbar */
+  --ink: #2B1B4F;                     /* text on the pink buttons */
+
+  --cursor: url("../assets/img/cursor.png"), auto;
+  --cursor-click: url("../assets/img/click.png"), pointer;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+body {
+  font-family: "pixelmplus12", sans-serif;
+  font-size: 18px;
+  color: var(--lilith-window-text-color);
+  cursor: var(--cursor);
+  image-rendering: pixelated;
+  user-select: none;
+  display: flex;
+  flex-direction: column;
+
+  /* The site's night sky: five tiled layers of star dots over an indigo fade. */
+  background-color: #0d0820;
+  background-image:
+    radial-gradient(circle at 23px 41px, #fff 1px, transparent 1.6px),
+    radial-gradient(circle at 131px 87px, #F7C948 1px, transparent 1.6px),
+    radial-gradient(circle at 77px 163px, #6DE0F6 1px, transparent 1.6px),
+    radial-gradient(circle at 181px 19px, #fff 1.2px, transparent 1.8px),
+    radial-gradient(circle at 41px 121px, #FF6FF2 0.8px, transparent 1.4px),
+    linear-gradient(180deg, #0d0820 0%, #1d1240 70%, #2B1B4F 100%);
+  background-size: 211px 197px, 263px 229px, 241px 251px, 307px 283px, 173px 191px, 100% 100%;
+  animation: bg-scroll 40s linear infinite;
+}
+@keyframes bg-scroll {
+  from { background-position: 0 0, 0 0, 0 0, 0 0, 0 0, 0 0; }
+  to   { background-position: 0 197px, 0 229px, 0 502px, 0 283px, 0 382px, 0 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  body { animation: none; }
+}
+
+a, button, [role="button"], .card, select, label.check { cursor: var(--cursor-click); }
+input[type="text"], input[type="search"], textarea { cursor: text; }
+
+/* ---------- Windows ---------- */
+
+.window {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 2px solid var(--lilith-border-color);
+  background: var(--lilith-inactive-color);
+  box-shadow: 4px 4px 0 #000;
+  border-radius: 4px;
+  padding: 4px 4px 0;
+}
+.window::after {
+  /* The little notch strip under every window on the site. */
+  content: url("../assets/img/window_bottom.png");
+  display: block;
+  height: 12px;
+}
+.window:hover,
+.window.active { background: var(--lilith-outer-color); }
+
+.window > .title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 26px;
+  padding: 0 4px 0 8px;
+  border: 2px solid var(--lilith-border-color);
+  background: var(--lilith-inactive-color);
+  color: var(--lilith-window-text-color);
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.window:hover > .title,
+.window.active > .title {
+  background: var(--lilith-inner-color);
+  color: var(--ink);
+}
+.window > .title > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.window > .content {
+  flex: 1;
+  min-height: 0;
+  margin-top: 4px;
+  padding: 8px;
+  border: 2px solid var(--lilith-border-color);
+  background: var(--lilith-window-text-back);
+  color: var(--lilith-window-text-color);
+  overflow: auto;
+}
+
+/* The decorative min / max / close strip from the site, made clickable. */
+.winbtns {
+  position: relative;
+  flex: none;
+  width: 70px;
+  height: 22px;
+  background: url("../assets/img/window_buttons2.png") no-repeat;
+}
+.winbtns button {
+  position: absolute;
+  top: 0;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.winbtns button:hover { background: rgba(255, 111, 242, 0.35); }
+.winbtns button:nth-child(1) { left: 0; }
+.winbtns button:nth-child(2) { left: 24px; }
+.winbtns button:nth-child(3) { left: 48px; }
+
+/* ---------- Buttons and inputs ---------- */
+
+.button {
+  font: inherit;
+  font-size: 16px;
+  color: var(--ink);
+  padding: 2px 10px;
+  text-align: center;
+  white-space: nowrap;
+  border: 4px solid transparent;
+  border-image: url("../assets/img/button.png") 4 fill repeat;
+  background: none;
+}
+.button:hover { border-image: url("../assets/img/button_hovered.png") 4 fill repeat; }
+.button:active { border-image: url("../assets/img/button_pressed.png") 4 fill repeat; }
+.button:disabled {
+  border-image: url("../assets/img/button_disabled.png") 4 fill repeat;
+  color: #8a7fa8;
+  cursor: var(--cursor);
+}
+.button.primary { font-weight: 700; }
+.button:focus-visible,
+.card:focus-visible,
+.filter:focus-visible { outline: 2px dashed var(--lilith-inner-color); outline-offset: 2px; }
+
+input[type="text"], input[type="search"], textarea, select {
+  font: inherit;
+  font-size: 16px;
+  color: var(--lilith-window-text-color);
+  background: #0f0f1f;
+  border: 2px solid var(--lilith-border-color);
+  padding: 4px 6px;
+  border-radius: 0;
+  outline: none;
+  user-select: text;
+}
+input:focus, textarea:focus, select:focus { border-color: var(--lilith-inner-color); }
+::placeholder { color: #8a7fa8; }
+
+* {
+  scrollbar-color: var(--lilith-border-color) var(--lilith-outer-color);
+  scrollbar-width: thin;
+}
+
+.subtitle {
+  margin: 12px 0 4px;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--lilith-username-color);
+}
+.subtitle:first-child { margin-top: 0; }
+
+/* ---------- Taskbar ---------- */
+
+footer#taskbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 4px;
+  background: var(--lilith-task-color);
+  border-top: 2px solid #fff;
+  color: var(--ink);
+}
+.vl {
+  width: 4px;
+  height: 30px;
+  border-right: 2px solid var(--lilith-border-color);
+  background: whitesmoke;
+}
+.marquee {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  contain: inline-size;
+}
+.marquee-track {
+  display: inline-block;
+  padding-left: 100%;
+  animation: marquee var(--marquee-time, 22s) linear infinite;
+}
+@keyframes marquee {
+  from { transform: translateX(0); }
+  to   { transform: translateX(-100%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .marquee-track { padding-left: 0; animation: none; }
+}
+.site-date {
+  padding: 2px 8px;
+  border: 2px solid;
+  border-color: var(--lilith-border-color) whitesmoke whitesmoke var(--lilith-border-color);
+  font-variant-numeric: tabular-nums;
+}

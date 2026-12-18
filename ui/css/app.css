@@ -1,0 +1,244 @@
+/* Layout of the launcher itself; colours and chrome come from theme.css. */
+
+#app-window {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  border-radius: 0;
+  box-shadow: none;
+  border-width: 2px 2px 0;
+  background: transparent;
+  padding: 0;
+}
+#app-window:hover { background: transparent; }
+#app-window::after { content: none; }
+#app-window > .title {
+  height: 32px;
+  border-width: 0 0 2px;
+  background: var(--lilith-inactive-color);
+  color: var(--lilith-window-text-color);
+}
+#app-window > .title .logo {
+  font-family: "Determination", "pixelmplus12", sans-serif;
+  font-size: 20px;
+  font-weight: 400;
+  color: var(--lilith-username-color);
+  text-shadow: 2px 2px 0 #000;
+}
+#app-window > .title .dance {
+  height: 26px;
+  margin-left: 4px;
+  image-rendering: auto;
+}
+
+#desk {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  gap: 16px;
+  padding: 16px;
+}
+
+/* ---------- Sidebar ---------- */
+
+#sidebar .content { display: flex; flex-direction: column; gap: 2px; }
+.filter {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 3px 6px;
+  border: 0;
+  background: transparent;
+  color: var(--lilith-window-text-color);
+  font: inherit;
+  font-size: 16px;
+  text-align: left;
+}
+.filter:hover { background: var(--lilith-outer-color); }
+.filter.selected {
+  background: var(--lilith-inner-color);
+  color: var(--ink);
+  font-weight: 700;
+}
+.filter .count { opacity: 0.8; }
+#sidebar .actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 12px;
+}
+
+/* ---------- Library grid ---------- */
+
+#library .toolbar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+#library .toolbar input[type="search"] { flex: 1; min-width: 0; }
+
+#grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 18px 14px;
+}
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  outline: none;
+}
+.cover {
+  position: relative;
+  aspect-ratio: 2 / 3;
+  border: 2px solid var(--lilith-border-color);
+  background: var(--lilith-inactive-color);
+  box-shadow: 4px 4px 0 #000;
+  overflow: hidden;
+  transition: transform 80ms steps(2);
+}
+.card:hover .cover,
+.card:focus-visible .cover {
+  border-color: var(--lilith-inner-color);
+  transform: translate(-2px, -2px);
+  box-shadow: 6px 6px 0 #000;
+}
+.cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  image-rendering: auto;
+  display: block;
+}
+.cover .placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+  text-align: center;
+  font-weight: 700;
+  color: var(--lilith-username-color);
+  background:
+    repeating-linear-gradient(-45deg, transparent 0 8px, rgba(247, 201, 72, 0.08) 8px 16px),
+    var(--lilith-inactive-color);
+}
+.card-title {
+  font-size: 15px;
+  line-height: 1.2;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.badge {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  padding: 0 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+  background: var(--lilith-border-color);
+  border: 2px solid #000;
+}
+.badge.src-steam  { background: #6DE0F6; }
+.badge.src-epic   { background: #f5f5f5; }
+.badge.src-custom  { background: #FF6FF2; }
+.badge.src-gog     { background: #DB8ED6; }
+.badge.src-ubisoft { background: #C5EAFC; }
+.badge.src-psn     { background: #9FB4FF; }
+.badge.src-xbox    { background: #9BE39B; }
+.badge.src-ea      { background: #FF9F9F; }
+.badge.src-galaxy  { background: #B471B0; }
+
+/* Owned but not installed: faded until hovered. */
+.card.not-installed .cover img { filter: grayscale(0.85) brightness(0.65); }
+.card.not-installed .card-title { opacity: 0.6; }
+.card.not-installed:hover .cover img,
+.card.not-installed:focus-visible .cover img { filter: none; }
+
+label.check { display: flex; gap: 8px; align-items: flex-start; }
+label.check input { margin-top: 4px; accent-color: var(--lilith-inner-color); }
+input[type="password"] {
+  font: inherit; font-size: 16px; color: var(--lilith-window-text-color);
+  background: #0f0f1f; border: 2px solid var(--lilith-border-color);
+  padding: 4px 6px; border-radius: 0; outline: none; cursor: text;
+}
+.fav {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  font-size: 20px;
+  color: var(--lilith-border-color);
+  text-shadow: 2px 2px 0 #000;
+}
+#empty {
+  padding: 40px 20px;
+  text-align: center;
+  line-height: 1.6;
+}
+
+/* ---------- Dialogs ---------- */
+
+dialog.window {
+  position: fixed;
+  padding: 4px 4px 0;
+  max-width: min(760px, 92vw);
+  max-height: 88vh;
+  color: inherit;
+}
+dialog.window:not([open]) { display: none; }
+dialog::backdrop { background: rgba(13, 8, 32, 0.7); }
+
+.details {
+  display: grid;
+  grid-template-columns: 200px 1fr;
+  gap: 16px;
+}
+.details .cover { width: 200px; }
+.details h2 {
+  margin: 0 0 4px;
+  font-family: "Determination", "pixelmplus12", sans-serif;
+  font-weight: 400;
+  font-size: 28px;
+  color: var(--lilith-username-color);
+  text-shadow: 2px 2px 0 #000;
+  user-select: text;
+}
+.details .meta { margin: 0 0 12px; color: var(--lilith-inner-color); }
+.details .notes {
+  white-space: pre-wrap;
+  user-select: text;
+  margin: 0 0 12px;
+}
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.buttons .spacer { flex: 1; }
+
+form.edit {
+  display: grid;
+  grid-template-columns: 130px 1fr;
+  gap: 10px 12px;
+  align-items: center;
+  min-width: min(620px, 86vw);
+}
+form.edit label { font-size: 16px; }
+form.edit .row { display: flex; gap: 8px; }
+form.edit .row input { flex: 1; min-width: 0; }
+form.edit textarea { min-height: 70px; resize: vertical; }
+form.edit .hint { grid-column: 2; margin-top: -6px; font-size: 13px; color: #b9addb; }
+form.edit .buttons { grid-column: 1 / -1; justify-content: flex-end; margin-top: 6px; }
+form.edit [hidden] { display: none; }
+
+.error {
+  margin: 0 0 10px;
+  padding: 6px 8px;
+  border: 2px solid var(--lilith-username-color);
+  color: var(--lilith-username-color);
+  background: rgba(255, 111, 242, 0.08);
+}

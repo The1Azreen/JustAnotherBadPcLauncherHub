@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Just Another Bad PC Launcher Hub</title>
+  <link rel="stylesheet" href="css/theme.css">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div class="window active" id="app-window">
+    <div class="title" data-tauri-drag-region>
+      <span data-tauri-drag-region>
+        <span class="logo" data-tauri-drag-region>Just Another Bad PC Launcher Hub</span>
+        <img class="dance" src="assets/img/dance_mid.gif" alt="" data-tauri-drag-region>
+      </span>
+      <div class="winbtns">
+        <button id="win-min" title="Minimise" aria-label="Minimise"></button>
+        <button id="win-max" title="Maximise" aria-label="Maximise"></button>
+        <button id="win-close" title="Close" aria-label="Close"></button>
+      </div>
+    </div>
+
+    <main id="desk">
+      <aside class="window" id="sidebar">
+        <div class="title"><span>Sources</span></div>
+        <div class="content">
+          <nav id="filters" aria-label="Filter the library"></nav>
+          <div class="actions">
+            <button class="button primary" id="btn-add">+ Add a game</button>
+            <button class="button" id="btn-accounts">Accounts...</button>
+            <button class="button" id="btn-rescan">Rescan launchers</button>
+          </div>
+        </div>
+      </aside>
+
+      <section class="window" id="library">
+        <div class="title"><span id="library-title">Library</span></div>
+        <div class="content">
+          <div class="toolbar">
+            <input type="search" id="search" placeholder="Search your games..." autocomplete="off">
+            <select id="sort" aria-label="Sort by">
+              <option value="installed">Installed first</option>
+              <option value="title">A to Z</option>
+              <option value="source">By source</option>
+              <option value="platform">By platform</option>
+            </select>
+          </div>
+          <div id="grid" role="list"></div>
+          <div id="empty" hidden></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <footer id="taskbar">
+    <button class="button primary" id="btn-start">★ Hub</button>
+    <div class="vl"></div>
+    <div class="marquee"><span class="marquee-track" id="status">Scanning your launchers...</span></div>
+    <div class="vl"></div>
+    <span class="site-date" id="clock">--:--</span>
+  </footer>
+
+  <!-- Game details -->
+  <dialog class="window" id="details-dialog">
+    <div class="title"><span id="details-heading">Game</span></div>
+    <div class="content" id="details-body"></div>
+  </dialog>
+
+  <!-- Add / edit a custom game -->
+  <dialog class="window" id="edit-dialog">
+    <div class="title"><span id="edit-heading">Add a game</span></div>
+    <div class="content">
+      <p class="error" id="edit-error" hidden></p>
+      <form class="edit" id="edit-form" autocomplete="off">
+        <label for="f-title">Title</label>
+        <input type="text" id="f-title" required>
+
+        <label for="f-platform">Platform</label>
+        <input type="text" id="f-platform" list="platforms" placeholder="PC, PS5, Switch...">
+        <datalist id="platforms">
+          <option value="PC"><option value="PS5"><option value="PS4"><option value="PS3">
+          <option value="PS2"><option value="PS1"><option value="PSP"><option value="PS Vita">
+          <option value="Switch 2"><option value="Switch"><option value="Wii U"><option value="Wii">
+          <option value="GameCube"><option value="N64"><option value="SNES"><option value="3DS">
+          <option value="DS"><option value="Game Boy Advance"><option value="Xbox Series"><option value="Xbox One">
+          <option value="Other">
+        </datalist>
+
+        <label for="f-kind">Launch with</label>
+        <select id="f-kind">
+          <option value="none">Nothing (catalogue only)</option>
+          <option value="program">A program (.exe, emulator...)</option>
+          <option value="uri">A link (URL or launcher link)</option>
+        </select>
+
+        <label for="f-path" data-for="program">Program</label>
+        <div class="row" data-for="program">
+          <input type="text" id="f-path" placeholder="C:\Games\Emulator\emulator.exe">
+          <button type="button" class="button" id="pick-exe">Browse...</button>
+        </div>
+
+        <label for="f-args" data-for="program">Arguments</label>
+        <input type="text" id="f-args" data-for="program" placeholder='e.g. "D:\ROMs\game.iso" --fullscreen'>
+        <p class="hint" data-for="program">Typed exactly as in a shortcut's Target field. Leave the working folder empty to use the program's own folder.</p>
+
+        <label for="f-cwd" data-for="program">Working folder</label>
+        <input type="text" id="f-cwd" data-for="program" placeholder="(optional)">
+
+        <label for="f-uri" data-for="uri">Link</label>
+        <input type="text" id="f-uri" data-for="uri" placeholder="steam://rungameid/440 or https://...">
+
+        <label for="f-cover">Cover image</label>
+        <div class="row">
+          <input type="text" id="f-cover" placeholder="https://... or pick a file">
+          <button type="button" class="button" id="pick-cover">Browse...</button>
+        </div>
+        <p class="hint">Portrait (2:3) images look best. Picked files are copied into the app's own folder.</p>
+
+        <label for="f-notes">Notes</label>
+        <textarea id="f-notes" placeholder="Physical copy, where it's stored, progress..."></textarea>
+
+        <div class="buttons">
+          <button type="button" class="button" id="edit-cancel">Cancel</button>
+          <button type="submit" class="button primary" id="edit-save">Save</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- Accounts: where owned-but-not-installed games come from -->
+  <dialog class="window" id="accounts-dialog">
+    <div class="title"><span>Accounts</span></div>
+    <div class="content">
+      <p class="error" id="accounts-error" hidden></p>
+      <form class="edit" id="accounts-form" autocomplete="off">
+        <p class="subtitle" style="grid-column:1/-1">GOG Galaxy</p>
+        <label class="check" style="grid-column:1/-1">
+          <input type="checkbox" id="a-galaxy">
+          Include every game on the accounts linked in GOG Galaxy (GOG, Epic, PlayStation, Xbox, Amazon, Ubisoft, EA)
+        </label>
+        <p class="hint" style="grid-column:1/-1;margin-top:-4px">Link more accounts in Galaxy under Settings, Integrations; they show up here after Galaxy syncs.</p>
+
+        <p class="subtitle" style="grid-column:1/-1">Steam</p>
+        <label for="a-steam-key">Web API key</label>
+        <div class="row">
+          <input type="password" id="a-steam-key" placeholder="32 characters">
+          <button type="button" class="button" id="steam-key-page">Get a key...</button>
+        </div>
+        <label for="a-steam-profile">Profile</label>
+        <input type="text" id="a-steam-profile" placeholder="SteamID64, profile link, or custom URL name">
+        <p class="hint">Lists every Steam game you own. The key is saved only on this PC, in the app's library file.</p>
+
+        <div class="buttons">
+          <button type="button" class="button" id="accounts-cancel">Cancel</button>
+          <button type="submit" class="button primary">Save and rescan</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <script src="js/app.js"></script>
+</body>
+</html>

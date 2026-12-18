@@ -1,0 +1,136 @@
+//! One module per launcher. Each `scan()` returns the installed games it
+//! finds, an empty list when that launcher is not installed, or an error to
+//! show the user. To add a launcher (EA, Xbox), add a module and a line in
+//! `SCANNERS`.
+//!
+//! Owned-but-not-installed games come from GOG Galaxy's synced libraries and
+//! the Steam Web API, and are merged in by id: an installed copy always wins.
+
+mod epic;
+mod galaxy;
+mod gog;
+pub mod steam;
+mod steam_api;
+mod ubisoft;
+mod vdf;
+
+use std::collections::HashMap;
+
+use crate::library::Settings;
+use crate::model::Game;
+
+type Scanner = fn() -> Result<Vec<Game>, String>;
+
+const SCANNERS: &[(&str, Scanner)] = &[
+    ("Steam", steam::scan),
+    ("Epic", epic::scan),
+    ("GOG", gog::scan),
+    ("Ubisoft", ubisoft::scan),
+];
+
+/// A game you own, with the ids of the same game on other stores.
+pub struct Owned {
+    pub game: Game,
+    pub aliases: Vec<String>,
+}
+
+pub struct ScanResult {
+    pub games: Vec<Game>,
+    pub warnings: Vec<String>,
+}
+
+pub fn scan_all(settings: &Settings) -> ScanResult {
+    let mut games = Vec::new();
+    let mut warnings = Vec::new();
+    for (name, scan) in SCANNERS {
+        match scan() {
+            Ok(found) => games.extend(found),
+            Err(err) => warnings.push(format!("{name}: {err}")),
+        }
+    }
+
+    let mut owned = Vec::new();
+    if settings.use_galaxy {
+        match galaxy::owned() {
+            Ok(found) => owned.extend(found),
+            Err(err) => warnings.push(format!("GOG Galaxy: {err}")),
+        }
+    }
+    let (key, profile) = (settings.steam_api_key.trim(), settings.steam_profile.trim());
+    if !key.is_empty() && !profile.is_empty() {
+        match steam_api::owned(key, profile, steam::root().as_deref()) {
+            Ok(found) => owned.extend(found),
+            Err(err) => warnings.push(format!("Steam account: {err}")),
+        }
+    }
+    merge_owned(&mut games, owned);
+    ScanResult { games, warnings }
+}
+
+/// Adds owned games that are not installed. Where a game is both (on the
+/// same store, or on another store Galaxy groups with it), the installed
+/// entry stays and gains the owned one's cover as a fallback.
+fn merge_owned(games: &mut Vec<Game>, owned: Vec<Owned>) {
+    let mut index: HashMap<String, usize> = games.iter().enumerate().map(|(i, g)| (g.id.clone(), i)).collect();
+    for Owned { game, aliases } in owned {
+        let found = std::iter::once(&game.id).chain(&aliases).find_map(|id| index.get(id).copied());
+        match found {
+            Some(i) => {
+                let existing = &mut games[i];
+                if game.source != existing.source && !existing.also_on.contains(&game.source) {
+                    existing.also_on.push(game.source);
+                }
+                for cover in game.covers {
+                    if !existing.covers.contains(&cover) {
+                        existing.covers.push(cover);
+                    }
+                }
+            }
+            None => {
+                index.insert(game.id.clone(), games.len());
+                games.push(game);
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn reg_string(hive: winreg::HKEY, path: &str, value: &str) -> Option<String> {
+    winreg::RegKey::predef(hive).open_subkey(path).ok()?.get_value(value).ok()
+}
+
+/// The subkeys of a registry key, by name; empty if the key does not exist.
+#[cfg(windows)]
+pub(crate) fn reg_subkeys(hive: winreg::HKEY, path: &str) -> Vec<(String, winreg::RegKey)> {
+    let Ok(key) = winreg::RegKey::predef(hive).open_subkey(path) else {
+        return Vec::new();
+    };
+    key.enum_keys()
+        .flatten()
+        .filter_map(|name| key.open_subkey(&name).ok().map(|k| (name, k)))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    /// Prints what the scanners find on this machine:
+    /// `cargo test print_local_scan -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn print_local_scan() {
+        let settings = crate::library::Settings::default();
+        let result = super::scan_all(&settings);
+        let installed = result.games.iter().filter(|g| g.installed).count();
+        println!("{installed} installed, {} owned only", result.games.len() - installed);
+        for g in result.games.iter().filter(|g| g.installed) {
+            println!("{:<18} {:<45} covers={} {:?}", g.id, g.title, g.covers.len(), g.covers.first());
+        }
+        println!("{} games, warnings: {:?}", result.games.len(), result.warnings);
+        for prefix in ["gog", "uplay"] {
+            let g = super::galaxy::load(prefix);
+            let sample = g.titles.iter().next();
+            println!("Galaxy {prefix}: {} titles, {} covers, e.g. {sample:?}", g.titles.len(), g.covers.len());
+        }
+    }
+}
+

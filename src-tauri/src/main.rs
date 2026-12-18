@@ -1,0 +1,261 @@
+// No console window behind the app in release builds.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod launch;
+mod library;
+mod model;
+mod scanners;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+use tauri::{Manager, State};
+
+use library::{Library, Settings};
+use model::{Game, Launch, Source};
+
+struct AppState {
+    library: Mutex<Library>,
+    library_path: PathBuf,
+    covers_dir: PathBuf,
+    /// Games from the last scan, so launching does not need a rescan.
+    scanned: Mutex<Vec<Game>>,
+}
+
+#[derive(Serialize)]
+struct ScanView {
+    games: Vec<Game>,
+    warnings: Vec<String>,
+}
+
+/// What the Add/Edit form sends. `cover` is an https URL, a local image
+/// path (copied into the app's covers folder), or empty.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CustomInput {
+    id: Option<String>,
+    title: String,
+    platform: String,
+    launch: Launch,
+    cover: String,
+    notes: String,
+}
+
+fn all_games(state: &AppState) -> Vec<Game> {
+    let lib = state.library.lock().unwrap();
+    let mut games: Vec<Game> = state.scanned.lock().unwrap().clone();
+    games.extend(lib.custom.iter().cloned());
+    for g in &mut games {
+        g.favorite = lib.favorites.contains(&g.id);
+    }
+    games.sort_by_key(|g| g.title.to_lowercase());
+    games
+}
+
+fn find_game(state: &AppState, id: &str) -> Result<Game, String> {
+    all_games(state)
+        .into_iter()
+        .find(|g| g.id == id)
+        .ok_or_else(|| format!("No game with id {id}; try Rescan."))
+}
+
+fn new_id() -> String {
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    format!("{nanos:x}")
+}
+
+#[tauri::command]
+async fn scan_library(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<ScanView, String> {
+    let settings = state.library.lock().unwrap().settings.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || scanners::scan_all(&settings))
+        .await
+        .map_err(|e| e.to_string())?;
+    // Let the page show the cover art Steam has already downloaded.
+    if let Some(root) = scanners::steam::root() {
+        let _ = app
+            .asset_protocol_scope()
+            .allow_directory(root.join("appcache").join("librarycache"), true);
+    }
+    *state.scanned.lock().unwrap() = result.games;
+    Ok(ScanView { games: all_games(&state), warnings: result.warnings })
+}
+
+#[tauri::command]
+fn get_settings(state: State<'_, AppState>) -> Settings {
+    state.library.lock().unwrap().settings.clone()
+}
+
+/// Saves account settings. The page rescans afterwards to apply them.
+#[tauri::command]
+fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<(), String> {
+    let mut lib = state.library.lock().unwrap();
+    lib.settings = Settings {
+        use_galaxy: settings.use_galaxy,
+        steam_api_key: settings.steam_api_key.trim().to_string(),
+        steam_profile: settings.steam_profile.trim().to_string(),
+    };
+    lib.save(&state.library_path)
+}
+
+/// Opens Steam's Web API key page in the browser. A fixed address, so the
+/// page cannot use this to open arbitrary links.
+#[tauri::command]
+fn open_steam_key_page() -> Result<(), String> {
+    launch::open_with_shell("https://steamcommunity.com/dev/apikey")
+}
+
+#[tauri::command]
+fn save_custom_game(state: State<'_, AppState>, input: CustomInput) -> Result<Vec<Game>, String> {
+    let title = input.title.trim().to_string();
+    if title.is_empty() {
+        return Err("A game needs a title.".into());
+    }
+    let cover = import_cover(&state.covers_dir, input.cover.trim())?;
+    {
+        let mut lib = state.library.lock().unwrap();
+        let game = Game {
+            id: input.id.clone().unwrap_or_else(|| format!("custom:{}", new_id())),
+            source: Source::Custom,
+            title,
+            platform: match input.platform.trim() {
+                "" => "Other".to_string(),
+                p => p.to_string(),
+            },
+            install_dir: None,
+            launch: input.launch,
+            covers: cover.into_iter().collect(),
+            notes: input.notes,
+            installed: true,
+            also_on: Vec::new(),
+            favorite: false,
+        };
+        match &input.id {
+            Some(id) => {
+                let slot = lib
+                    .custom
+                    .iter_mut()
+                    .find(|g| &g.id == id)
+                    .ok_or("That custom game no longer exists.")?;
+                let old = std::mem::replace(slot, game);
+                remove_unused_covers(&state.covers_dir, &old, &lib.custom);
+            }
+            None => lib.custom.push(game),
+        }
+        lib.save(&state.library_path)?;
+    }
+    Ok(all_games(&state))
+}
+
+#[tauri::command]
+fn delete_custom_game(state: State<'_, AppState>, id: String) -> Result<Vec<Game>, String> {
+    {
+        let mut lib = state.library.lock().unwrap();
+        let pos = lib.custom.iter().position(|g| g.id == id).ok_or("Only custom games can be deleted.")?;
+        let removed = lib.custom.remove(pos);
+        lib.favorites.remove(&id);
+        remove_unused_covers(&state.covers_dir, &removed, &lib.custom);
+        lib.save(&state.library_path)?;
+    }
+    Ok(all_games(&state))
+}
+
+#[tauri::command]
+fn toggle_favorite(state: State<'_, AppState>, id: String) -> Result<Vec<Game>, String> {
+    {
+        let mut lib = state.library.lock().unwrap();
+        if !lib.favorites.remove(&id) {
+            lib.favorites.insert(id);
+        }
+        lib.save(&state.library_path)?;
+    }
+    Ok(all_games(&state))
+}
+
+/// Takes an id, not a path, so the page can only start games in the library.
+#[tauri::command]
+fn launch_game(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    launch::launch(&find_game(&state, &id)?.launch)
+}
+
+#[tauri::command]
+fn open_install_dir(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let game = find_game(&state, &id)?;
+    let dir = match (&game.install_dir, &game.launch) {
+        (Some(d), _) => PathBuf::from(d),
+        (None, Launch::Program { path, .. }) => Path::new(path).parent().map(Path::to_path_buf).unwrap_or_default(),
+        _ => return Err("This game has no folder on disk.".into()),
+    };
+    if !dir.is_dir() {
+        return Err(format!("Folder not found: {}", dir.display()));
+    }
+    launch::open_with_shell(&dir.to_string_lossy())
+}
+
+/// Copies a local image into the covers folder (the only local folder the
+/// page may load images from besides Steam's cache) and returns its new path.
+/// URLs and images already in the folder pass through unchanged.
+fn import_cover(covers_dir: &Path, cover: &str) -> Result<Option<String>, String> {
+    if cover.is_empty() {
+        return Ok(None);
+    }
+    if cover.starts_with("https://") || cover.starts_with("http://") {
+        return Ok(Some(cover.to_string()));
+    }
+    let src = Path::new(cover);
+    if src.starts_with(covers_dir) {
+        return Ok(Some(cover.to_string()));
+    }
+    let ext = src
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_lowercase)
+        .filter(|e| ["png", "jpg", "jpeg", "webp", "gif", "bmp"].contains(&e.as_str()))
+        .ok_or("The cover must be a PNG, JPG, WEBP, GIF or BMP image.")?;
+    fs::create_dir_all(covers_dir).map_err(|e| e.to_string())?;
+    let dest = covers_dir.join(format!("{}.{ext}", new_id()));
+    fs::copy(src, &dest).map_err(|e| format!("Could not copy the cover image: {e}"))?;
+    Ok(Some(dest.to_string_lossy().to_string()))
+}
+
+/// Deletes cover files of `old` that are in the covers folder and that no
+/// remaining entry uses.
+fn remove_unused_covers(covers_dir: &Path, old: &Game, remaining: &[Game]) {
+    for cover in &old.covers {
+        let in_use = remaining.iter().any(|g| g.covers.contains(cover));
+        if !in_use && Path::new(cover).starts_with(covers_dir) {
+            let _ = fs::remove_file(cover);
+        }
+    }
+}
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let data = app.path().app_data_dir()?;
+            let library_path = data.join("library.json");
+            app.manage(AppState {
+                library: Mutex::new(Library::load(&library_path)),
+                library_path,
+                covers_dir: data.join("covers"),
+                scanned: Mutex::new(Vec::new()),
+            });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            scan_library,
+            get_settings,
+            save_settings,
+            open_steam_key_page,
+            save_custom_game,
+            delete_custom_game,
+            toggle_favorite,
+            launch_game,
+            open_install_dir,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running the launcher");
+}
