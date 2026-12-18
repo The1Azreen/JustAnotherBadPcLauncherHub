@@ -29,7 +29,17 @@ const state = {
   filter: { kind: "all", value: null },
   search: "",
   sort: "installed",
+  // Multi-select: on while choosing games for a bulk change.
+  selecting: false,
+  selection: new Set(),
+  /** Ids in the order the grid shows them, for Shift+click ranges. */
+  visibleIds: [],
+  /** The last card clicked while selecting: one end of a Shift+click range. */
+  anchor: null,
 };
+
+/** The card element for each visible game, so selection updates in place. */
+const cardEls = new Map();
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -154,15 +164,27 @@ function visibleGames() {
 function renderGrid() {
   const games = visibleGames();
   const grid = $("#grid");
+  state.visibleIds = games.map((g) => g.id);
+  // Only games still on screen stay selected, so a bulk change never touches
+  // games the current filter or search has hidden from view.
+  const onScreen = new Set(state.visibleIds);
+  for (const id of state.selection) if (!onScreen.has(id)) state.selection.delete(id);
+  cardEls.clear();
+
   grid.replaceChildren(...games.map((g) => {
     const card = el("div", {
-      class: "card" + (g.installed ? "" : " not-installed"), role: "listitem", tabindex: "0",
+      class: "card" + (g.installed ? "" : " not-installed") + (state.selection.has(g.id) ? " selected" : ""),
+      role: "listitem", tabindex: "0", "data-id": g.id,
       title: g.installed ? `${g.title} (double-click to play)` : `${g.title} (not installed)`,
-      onclick: () => openDetails(g.id),
+      onclick: (e) => cardClick(e, g.id),
       // Double-click only ever plays; it never starts an install.
-      ondblclick: () => { if (g.installed) play(g.id); },
-      onkeydown: (e) => { if (e.key === "Enter") openDetails(g.id); },
+      ondblclick: () => { if (g.installed && !state.selecting) play(g.id); },
+      onkeydown: (e) => {
+        if (e.key === "Enter" && !state.selecting) openDetails(g.id);
+        if ((e.key === " " || e.key === "Enter") && state.selecting) { e.preventDefault(); cardClick(e, g.id); }
+      },
     });
+    cardEls.set(g.id, card);
     const cover = coverBox(g);
     cover.append(el("span", { class: `badge src-${g.source}`, text: sourceName(g.source).toUpperCase() }));
     if (g.platform !== "PC") cover.append(el("span", { class: "badge", style: "top:auto;bottom:6px", text: g.platform }));
@@ -187,7 +209,73 @@ function renderGrid() {
     : state.filter.kind === "fav" ? "Favourites"
     : state.filter.kind === "source" ? sourceName(state.filter.value) : state.filter.value;
   $("#library-title").textContent = `${label} (${games.length})`;
+  renderSelectionBar();
 }
+
+// ---------- Multi-select ----------
+
+function cardClick(e, id) {
+  if (!state.selecting && (e.ctrlKey || e.metaKey)) setSelecting(true);
+  if (!state.selecting) return openDetails(id);
+
+  if (e.shiftKey && state.anchor && state.visibleIds.includes(state.anchor)) {
+    const a = state.visibleIds.indexOf(state.anchor);
+    const b = state.visibleIds.indexOf(id);
+    for (const rid of state.visibleIds.slice(Math.min(a, b), Math.max(a, b) + 1)) state.selection.add(rid);
+  } else if (state.selection.has(id)) {
+    state.selection.delete(id);
+  } else {
+    state.selection.add(id);
+  }
+  state.anchor = id;
+  paintSelection();
+}
+
+/** Updates the cards' ticks without rebuilding the grid (and reloading covers). */
+function paintSelection() {
+  for (const [id, card] of cardEls) card.classList.toggle("selected", state.selection.has(id));
+  renderSelectionBar();
+}
+
+function setSelecting(on) {
+  state.selecting = on;
+  if (!on) { state.selection.clear(); state.anchor = null; }
+  document.body.classList.toggle("selecting", on);
+  $("#btn-select").textContent = on ? "Done" : "Select";
+  $("#btn-select").classList.toggle("primary", on);
+  paintSelection();
+}
+
+function selectAllVisible() {
+  for (const id of state.visibleIds) state.selection.add(id);
+  paintSelection();
+}
+
+function renderSelectionBar() {
+  const bar = $("#selbar");
+  bar.hidden = !state.selecting;
+  if (!state.selecting) return;
+  const n = state.selection.size;
+  $("#sel-count").textContent = n ? `${n} selected` : "Click covers to select (Shift for a range)";
+  const inHidden = state.filter.kind === "hidden";
+  $("#sel-hide").textContent = inHidden ? "Unhide" : "Hide";
+  bar.querySelectorAll("[data-needs-selection]").forEach((b) => { b.disabled = n === 0; });
+  $("#sel-platform-apply").disabled = n === 0 || !$("#sel-platform").value.trim();
+}
+
+async function bulk(change, message) {
+  const ids = [...state.selection];
+  if (!ids.length) return;
+  try {
+    await update("bulk_update", { ids, change });
+    setStatus(message(ids.length));
+  } catch (err) {
+    setStatus(`⚠ ${err}`);
+    alert(err);
+  }
+}
+
+const plural = (n) => `${n} game${n === 1 ? "" : "s"}`;
 
 function render() {
   renderFilters();
@@ -441,6 +529,24 @@ function init() {
   $("#btn-start").addEventListener("click", () => { state.filter = { kind: "all", value: null }; state.search = ""; $("#search").value = ""; render(); });
 
   $("#search").addEventListener("input", (e) => { state.search = e.target.value; renderGrid(); });
+
+  $("#btn-select").addEventListener("click", () => setSelecting(!state.selecting));
+  $("#sel-all").addEventListener("click", selectAllVisible);
+  $("#sel-none").addEventListener("click", () => { state.selection.clear(); paintSelection(); });
+  $("#sel-platform").addEventListener("input", renderSelectionBar);
+  $("#sel-platform-apply").addEventListener("click", () => {
+    const platform = $("#sel-platform").value.trim();
+    bulk({ platform }, (n) => `Set the platform of ${plural(n)} to ${platform}.`);
+  });
+  $("#sel-platform").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !$("#sel-platform-apply").disabled) $("#sel-platform-apply").click();
+  });
+  $("#sel-hide").addEventListener("click", () => {
+    const hide = state.filter.kind !== "hidden";
+    bulk({ hidden: hide }, (n) => hide ? `Hid ${plural(n)}. Find them under Hidden.` : `Unhid ${plural(n)}.`);
+  });
+  $("#sel-fav").addEventListener("click", () => bulk({ favorite: true }, (n) => `Added ${plural(n)} to Favourites.`));
+  $("#sel-unfav").addEventListener("click", () => bulk({ favorite: false }, (n) => `Removed ${plural(n)} from Favourites.`));
   $("#sort").addEventListener("change", (e) => { state.sort = e.target.value; renderGrid(); });
 
   $("#f-kind").addEventListener("change", showKindFields);
@@ -451,6 +557,12 @@ function init() {
 
   // Ctrl+F focuses search, like a browser would.
   document.addEventListener("keydown", (e) => {
+    const typing = e.target.matches("input, textarea, select");
+    const dialogOpen = !!document.querySelector("dialog[open]");
+    if (state.selecting && !typing && !dialogOpen) {
+      if (e.ctrlKey && e.key.toLowerCase() === "a") { e.preventDefault(); selectAllVisible(); return; }
+      if (e.key === "Escape") { setSelecting(false); return; }
+    }
     if (e.ctrlKey && e.key.toLowerCase() === "f") { e.preventDefault(); $("#search").focus(); }
   });
 

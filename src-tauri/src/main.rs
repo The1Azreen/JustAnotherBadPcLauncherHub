@@ -55,6 +55,16 @@ struct OverrideInput {
     notes: String,
 }
 
+/// One change for many games at once. `None` leaves that detail alone; an
+/// empty platform puts each game's original platform back.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BulkChange {
+    platform: Option<String>,
+    hidden: Option<bool>,
+    favorite: Option<bool>,
+}
+
 fn all_games(state: &AppState) -> Vec<Game> {
     let lib = state.library.lock().unwrap();
     let mut games: Vec<Game> = state.scanned.lock().unwrap().clone();
@@ -266,6 +276,53 @@ fn set_hidden(state: State<'_, AppState>, id: String, hidden: bool) -> Result<Ve
     Ok(all_games(&state))
 }
 
+/// Applies one change to every selected game and saves once.
+#[tauri::command]
+fn bulk_update(state: State<'_, AppState>, ids: Vec<String>, change: BulkChange) -> Result<Vec<Game>, String> {
+    {
+        let mut lib = state.library.lock().unwrap();
+        let originals: std::collections::HashMap<String, Game> = state
+            .scanned
+            .lock()
+            .unwrap()
+            .iter()
+            .chain(&lib.custom)
+            .filter(|g| ids.contains(&g.id))
+            .map(|g| (g.id.clone(), g.clone()))
+            .collect();
+
+        for id in &ids {
+            let Some(original) = originals.get(id) else { continue }; // gone since the last scan
+            if let Some(platform) = &change.platform {
+                let platform = platform.trim();
+                if original.source == Source::Custom {
+                    if let Some(g) = lib.custom.iter_mut().find(|g| &g.id == id) {
+                        g.platform = if platform.is_empty() { "Other".into() } else { platform.into() };
+                    }
+                } else {
+                    lib.overrides.entry(id.clone()).or_default().platform =
+                        (!platform.is_empty() && platform != original.platform).then(|| platform.to_string());
+                }
+            }
+            if let Some(hidden) = change.hidden {
+                lib.overrides.entry(id.clone()).or_default().hidden = hidden;
+            }
+            if let Some(favorite) = change.favorite {
+                if favorite {
+                    lib.favorites.insert(id.clone());
+                } else {
+                    lib.favorites.remove(id);
+                }
+            }
+            if lib.overrides.get(id).is_some_and(Override::is_empty) {
+                lib.overrides.remove(id);
+            }
+        }
+        lib.save(&state.library_path)?;
+    }
+    Ok(all_games(&state))
+}
+
 #[tauri::command]
 fn toggle_favorite(state: State<'_, AppState>, id: String) -> Result<Vec<Game>, String> {
     {
@@ -356,6 +413,7 @@ fn main() {
             save_override,
             reset_override,
             set_hidden,
+            bulk_update,
             launch_game,
             open_install_dir,
         ])

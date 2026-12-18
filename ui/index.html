@@ -36,14 +36,29 @@
       <section class="window" id="library">
         <div class="title"><span id="library-title">Library</span></div>
         <div class="content">
+          <div class="lib-head">
           <div class="toolbar">
             <input type="search" id="search" placeholder="Search your games..." autocomplete="off">
+            <button class="button" id="btn-select" title="Select several games (or Ctrl+click a cover)">Select</button>
             <select id="sort" aria-label="Sort by">
               <option value="installed">Installed first</option>
               <option value="title">A to Z</option>
               <option value="source">By source</option>
               <option value="platform">By platform</option>
             </select>
+          </div>
+          <div class="selbar" id="selbar" hidden>
+            <span id="sel-count" class="sel-count"></span>
+            <button class="button" id="sel-all" title="Ctrl+A">Select all</button>
+            <button class="button" id="sel-none" data-needs-selection>Clear</button>
+            <span class="sel-group">
+              <input type="text" id="sel-platform" list="platforms" placeholder="Platform..." aria-label="Platform for the selected games">
+              <button class="button" id="sel-platform-apply">Set platform</button>
+            </span>
+            <button class="button" id="sel-hide" data-needs-selection>Hide</button>
+            <button class="button" id="sel-fav" data-needs-selection>★ Favourite</button>
+            <button class="button" id="sel-unfav" data-needs-selection>☆ Unfavourite</button>
+          </div>
           </div>
           <div id="grid" role="list"></div>
           <div id="empty" hidden></div>
