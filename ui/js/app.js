@@ -57,12 +57,16 @@ function setStatus(text) {
   track.style.animation = "";
 }
 
+/** Games not hidden: what every view except "Hidden" works from. */
+const shown = () => state.games.filter((g) => !g.hidden);
+
 function summary() {
   const counts = {};
-  for (const g of state.games) counts[g.source] = (counts[g.source] || 0) + 1;
+  const games = shown();
+  for (const g of games) counts[g.source] = (counts[g.source] || 0) + 1;
   const parts = Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([s, n]) => `${sourceName(s)} ${n}`);
-  const installed = state.games.filter((g) => g.installed).length;
-  let text = `★ ${state.games.length} games in your library, ${installed} installed` + (parts.length ? ` · ${parts.join(" · ")}` : "");
+  const installed = games.filter((g) => g.installed).length;
+  let text = `★ ${games.length} games in your library, ${installed} installed` + (parts.length ? ` · ${parts.join(" · ")}` : "");
   if (state.warnings.length) text += ` · ⚠ ${state.warnings.join(" · ")}`;
   return text;
 }
@@ -98,7 +102,9 @@ function coverBox(game) {
 
 function renderFilters() {
   const nav = $("#filters");
-  const count = (pred) => state.games.filter(pred).length;
+  const visible = shown();
+  const count = (pred) => visible.filter(pred).length;
+  const hiddenCount = state.games.length - visible.length;
   const item = (label, kind, value, n) => {
     const selected = state.filter.kind === kind && state.filter.value === value;
     return el("button", {
@@ -108,13 +114,14 @@ function renderFilters() {
     }, el("span", { text: label }), el("span", { class: "count", text: String(n) }));
   };
 
-  const sources = [...new Set(state.games.map((g) => g.source))].sort((a, b) => sourceName(a).localeCompare(sourceName(b)));
-  const platforms = [...new Set(state.games.map((g) => g.platform))].sort((a, b) => a.localeCompare(b));
+  const sources = [...new Set(visible.map((g) => g.source))].sort((a, b) => sourceName(a).localeCompare(sourceName(b)));
+  const platforms = [...new Set(visible.map((g) => g.platform))].sort((a, b) => a.localeCompare(b));
 
   nav.replaceChildren(...[
-    item("All games", "all", null, state.games.length),
+    item("All games", "all", null, visible.length),
     item("Installed", "installed", null, count((g) => g.installed)),
     item("★ Favourites", "fav", null, count((g) => g.favorite)),
+    hiddenCount > 0 && item("Hidden", "hidden", null, hiddenCount),
     sources.length ? el("p", { class: "subtitle", text: "Launchers" }) : null,
     sources.map((s) => item(sourceName(s), "source", s, count((g) => g.source === s))),
     platforms.length ? el("p", { class: "subtitle", text: "Platforms" }) : null,
@@ -128,6 +135,7 @@ function visibleGames() {
   const { kind, value } = state.filter;
   const q = state.search.trim().toLowerCase();
   const list = state.games.filter((g) => {
+    if (g.hidden !== (kind === "hidden")) return false;
     if (kind === "fav" && !g.favorite) return false;
     if (kind === "installed" && !g.installed) return false;
     if (kind === "source" && g.source !== value) return false;
@@ -166,13 +174,16 @@ function renderGrid() {
   const empty = $("#empty");
   empty.hidden = games.length > 0;
   if (!games.length) {
-    empty.textContent = state.games.length
+    empty.textContent = state.filter.kind === "hidden"
+      ? "Nothing hidden. Hide a game from its details to tidy your library."
+      : state.games.length
       ? "No games match. Try another filter or search."
       : "No games found yet. Install some games and press Rescan, link your accounts under Accounts, or add your own with + Add a game (console games welcome).";
   }
 
   const label = state.filter.kind === "all" ? "Library"
     : state.filter.kind === "installed" ? "Installed"
+    : state.filter.kind === "hidden" ? "Hidden"
     : state.filter.kind === "fav" ? "Favourites"
     : state.filter.kind === "source" ? sourceName(state.filter.value) : state.filter.value;
   $("#library-title").textContent = `${label} (${games.length})`;
@@ -245,7 +256,20 @@ function openDetails(id) {
       onclick: () => invoke("open_install_dir", { id: g.id }).catch((e) => alert(e)),
     }),
     el("span", { class: "spacer" }),
-    g.source === "custom" && el("button", { class: "button", text: "Edit", onclick: () => { close(); openEditor(g); } }),
+    el("button", { class: "button", text: "Edit", onclick: () => { close(); openEditor(g); } }),
+    g.customized && g.source !== "custom" && el("button", {
+      class: "button", text: "Reset", title: "Undo your edits and use the launcher's details again",
+      onclick: async () => { await update("reset_override", { id: g.id }).catch((e) => alert(e)); openDetails(g.id); },
+    }),
+    el("button", {
+      class: "button", text: g.hidden ? "Unhide" : "Hide",
+      title: g.hidden ? "Show this game in your library again" : "Keep this game out of your library views",
+      onclick: async () => {
+        close();
+        await update("set_hidden", { id: g.id, hidden: !g.hidden }).catch((e) => alert(e));
+        setStatus(g.hidden ? `Unhid ${g.title}.` : `Hid ${g.title}. Find it again under Hidden.`);
+      },
+    }),
     g.source === "custom" && el("button", {
       class: "button", text: "Delete",
       onclick: async () => {
@@ -263,7 +287,8 @@ function openDetails(id) {
       coverBox(g),
       el("div", {},
         el("h2", { text: g.title }),
-        el("p", { class: "meta", text: `${g.platform} · ${sourceName(g.source)} · ${g.installed ? "Installed" : "Not installed"}` }),
+        el("p", { class: "meta", text: `${g.platform} · ${sourceName(g.source)} · ${g.installed ? "Installed" : "Not installed"}`
+          + (g.customized ? " · Edited" : "") + (g.hidden ? " · Hidden" : "") }),
         g.alsoOn?.length && el("p", { class: "meta", text: `Also owned on ${g.alsoOn.map(sourceName).join(", ")}` }),
         g.installDir && el("p", { class: "meta", style: "color:#b9addb;font-size:14px;user-select:text", text: g.installDir }),
         g.notes && el("p", { class: "notes", text: g.notes }),
@@ -277,15 +302,23 @@ function openDetails(id) {
 // ---------- Add / edit dialog ----------
 
 let editingId = null;
+/** "custom" edits a custom game fully; "override" edits a launcher's game. */
+let editingMode = "custom";
 
 function showKindFields() {
-  const kind = $("#f-kind").value;
+  const kind = editingMode === "override" ? "" : $("#f-kind").value;
   document.querySelectorAll("#edit-form [data-for]").forEach((n) => { n.hidden = n.dataset.for !== kind; });
+  document.querySelectorAll("#edit-form [data-custom-only]").forEach((n) => { n.hidden = editingMode === "override"; });
+  $("#override-hint").hidden = editingMode !== "override";
 }
 
 function openEditor(game = null) {
   editingId = game?.id ?? null;
+  editingMode = game && game.source !== "custom" ? "override" : "custom";
   $("#edit-heading").textContent = game ? `Edit ${game.title}` : "Add a game";
+  $("#override-hint").textContent = game
+    ? `Changes are kept on top of what ${sourceName(game.source)} reports, so rescans won't undo them. Reset puts the original details back.`
+    : "";
   $("#edit-error").hidden = true;
   const l = game?.launch ?? { kind: "none" };
   $("#f-title").value = game?.title ?? "";
@@ -304,12 +337,31 @@ function openEditor(game = null) {
 
 async function saveEditor(e) {
   e.preventDefault();
+  const err = $("#edit-error");
+  if (editingMode === "override") {
+    try {
+      await update("save_override", {
+        id: editingId,
+        input: {
+          title: $("#f-title").value,
+          platform: $("#f-platform").value,
+          cover: $("#f-cover").value,
+          notes: $("#f-notes").value,
+        },
+      });
+      $("#edit-dialog").close();
+      setStatus(`Saved your changes to ${$("#f-title").value.trim()}.`);
+    } catch (e2) {
+      err.textContent = String(e2);
+      err.hidden = false;
+    }
+    return;
+  }
   const kind = $("#f-kind").value;
   const launch = kind === "program"
     ? { kind, path: $("#f-path").value.trim(), args: $("#f-args").value.trim(), cwd: $("#f-cwd").value.trim() }
     : kind === "uri" ? { kind, uri: $("#f-uri").value.trim() }
     : { kind: "none" };
-  const err = $("#edit-error");
   if ((kind === "program" && !launch.path) || (kind === "uri" && !launch.uri)) {
     err.textContent = kind === "program" ? "Pick the program to launch." : "Enter the link to open.";
     err.hidden = false;

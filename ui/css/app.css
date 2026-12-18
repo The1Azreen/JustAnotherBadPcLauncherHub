@@ -233,7 +233,7 @@ form.edit .row input { flex: 1; min-width: 0; }
 form.edit textarea { min-height: 70px; resize: vertical; }
 form.edit .hint { grid-column: 2; margin-top: -6px; font-size: 13px; color: #b9addb; }
 form.edit .buttons { grid-column: 1 / -1; justify-content: flex-end; margin-top: 6px; }
-form.edit [hidden] { display: none; }
+form.edit [hidden], .content [hidden] { display: none; }
 
 .error {
   margin: 0 0 10px;

@@ -67,6 +67,8 @@ pub fn scan() -> Result<Vec<Game>, String> {
             notes: String::new(),
             installed: true,
             also_on: Vec::new(),
+            hidden: false,
+            customized: false,
             favorite: false,
         });
     }

@@ -63,6 +63,12 @@ pub struct Game {
     /// Other stores you own this game on (from GOG Galaxy's grouping).
     #[serde(default)]
     pub also_on: Vec<Source>,
+    /// Set from the library's overrides when sent to the UI: hidden from the
+    /// normal views, and whether any detail was changed by the user.
+    #[serde(default)]
+    pub hidden: bool,
+    #[serde(default)]
+    pub customized: bool,
     /// Filled in from the library's favourites set when sent to the UI.
     #[serde(default)]
     pub favorite: bool,

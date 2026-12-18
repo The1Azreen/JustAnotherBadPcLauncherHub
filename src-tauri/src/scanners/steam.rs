@@ -97,6 +97,8 @@ fn read_manifest(path: &Path, steamapps: &Path, root: &Path) -> Option<Game> {
         notes: String::new(),
         installed: true,
         also_on: Vec::new(),
+        hidden: false,
+        customized: false,
         favorite: false,
     })
 }

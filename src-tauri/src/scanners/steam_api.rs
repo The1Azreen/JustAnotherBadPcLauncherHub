@@ -119,6 +119,8 @@ pub fn owned(key: &str, profile: &str, steam_root: Option<&Path>) -> Result<Vec<
                 notes: String::new(),
                 installed: false,
                 also_on: Vec::new(),
+                hidden: false,
+                customized: false,
                 favorite: false,
             };
             Some(super::Owned { game, aliases: Vec::new() })

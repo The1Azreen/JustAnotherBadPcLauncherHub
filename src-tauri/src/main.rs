@@ -14,7 +14,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, State};
 
-use library::{Library, Settings};
+use library::{Library, Override, Settings};
 use model::{Game, Launch, Source};
 
 struct AppState {
@@ -44,15 +44,37 @@ struct CustomInput {
     notes: String,
 }
 
+/// What the Edit form sends for a scanned game. Empty fields, and fields
+/// equal to what the scan found, mean "use the original".
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OverrideInput {
+    title: String,
+    platform: String,
+    cover: String,
+    notes: String,
+}
+
 fn all_games(state: &AppState) -> Vec<Game> {
     let lib = state.library.lock().unwrap();
     let mut games: Vec<Game> = state.scanned.lock().unwrap().clone();
     games.extend(lib.custom.iter().cloned());
-    for g in &mut games {
-        g.favorite = lib.favorites.contains(&g.id);
-    }
+    lib.decorate(&mut games);
     games.sort_by_key(|g| g.title.to_lowercase());
     games
+}
+
+/// A game as the scan (or the custom list) has it, before any override.
+fn original_game(state: &AppState, lib: &Library, id: &str) -> Result<Game, String> {
+    state
+        .scanned
+        .lock()
+        .unwrap()
+        .iter()
+        .chain(&lib.custom)
+        .find(|g| g.id == id)
+        .cloned()
+        .ok_or_else(|| format!("No game with id {id}; try Rescan."))
 }
 
 fn find_game(state: &AppState, id: &str) -> Result<Game, String> {
@@ -130,6 +152,8 @@ fn save_custom_game(state: State<'_, AppState>, input: CustomInput) -> Result<Ve
             notes: input.notes,
             installed: true,
             also_on: Vec::new(),
+            hidden: false,
+            customized: false,
             favorite: false,
         };
         match &input.id {
@@ -140,7 +164,9 @@ fn save_custom_game(state: State<'_, AppState>, input: CustomInput) -> Result<Ve
                     .find(|g| &g.id == id)
                     .ok_or("That custom game no longer exists.")?;
                 let old = std::mem::replace(slot, game);
-                remove_unused_covers(&state.covers_dir, &old, &lib.custom);
+                for cover in &old.covers {
+                    remove_cover_if_unused(&state.covers_dir, &lib, cover);
+                }
             }
             None => lib.custom.push(game),
         }
@@ -156,7 +182,85 @@ fn delete_custom_game(state: State<'_, AppState>, id: String) -> Result<Vec<Game
         let pos = lib.custom.iter().position(|g| g.id == id).ok_or("Only custom games can be deleted.")?;
         let removed = lib.custom.remove(pos);
         lib.favorites.remove(&id);
-        remove_unused_covers(&state.covers_dir, &removed, &lib.custom);
+        lib.overrides.remove(&id);
+        for cover in &removed.covers {
+            remove_cover_if_unused(&state.covers_dir, &lib, cover);
+        }
+        lib.save(&state.library_path)?;
+    }
+    Ok(all_games(&state))
+}
+
+/// Changes the title, platform, cover or notes of a scanned game. Custom
+/// games are edited with `save_custom_game` instead.
+#[tauri::command]
+fn save_override(state: State<'_, AppState>, id: String, input: OverrideInput) -> Result<Vec<Game>, String> {
+    {
+        let mut lib = state.library.lock().unwrap();
+        let original = original_game(&state, &lib, &id)?;
+        if original.source == Source::Custom {
+            return Err("Custom games are edited directly.".into());
+        }
+        // Keep a value only if it differs from what the scan found.
+        let changed = |new: &str, old: &str| {
+            let new = new.trim();
+            (!new.is_empty() && new != old).then(|| new.to_string())
+        };
+        let cover_input = input.cover.trim();
+        let cover = if cover_input.is_empty() || original.covers.first().map(String::as_str) == Some(cover_input) {
+            None
+        } else {
+            import_cover(&state.covers_dir, cover_input)?
+        };
+        // Notes may be cleared on purpose, so only "unchanged" means original.
+        let notes = (input.notes != original.notes).then(|| input.notes.clone());
+
+        let entry = lib.overrides.entry(id.clone()).or_default();
+        let old_cover = entry.cover.take();
+        entry.title = changed(&input.title, &original.title);
+        entry.platform = changed(&input.platform, &original.platform);
+        entry.cover = cover;
+        entry.notes = notes;
+        if entry.is_empty() {
+            lib.overrides.remove(&id);
+        }
+        if let Some(old) = old_cover {
+            remove_cover_if_unused(&state.covers_dir, &lib, &old);
+        }
+        lib.save(&state.library_path)?;
+    }
+    Ok(all_games(&state))
+}
+
+/// Puts a game back as the scan found it. Whether it is hidden is kept.
+#[tauri::command]
+fn reset_override(state: State<'_, AppState>, id: String) -> Result<Vec<Game>, String> {
+    {
+        let mut lib = state.library.lock().unwrap();
+        if let Some(o) = lib.overrides.get(&id).cloned() {
+            if o.hidden {
+                lib.overrides.insert(id.clone(), Override { hidden: true, ..Default::default() });
+            } else {
+                lib.overrides.remove(&id);
+            }
+            if let Some(cover) = o.cover {
+                remove_cover_if_unused(&state.covers_dir, &lib, &cover);
+            }
+            lib.save(&state.library_path)?;
+        }
+    }
+    Ok(all_games(&state))
+}
+
+#[tauri::command]
+fn set_hidden(state: State<'_, AppState>, id: String, hidden: bool) -> Result<Vec<Game>, String> {
+    {
+        let mut lib = state.library.lock().unwrap();
+        let entry = lib.overrides.entry(id.clone()).or_default();
+        entry.hidden = hidden;
+        if entry.is_empty() {
+            lib.overrides.remove(&id);
+        }
         lib.save(&state.library_path)?;
     }
     Ok(all_games(&state))
@@ -220,14 +324,10 @@ fn import_cover(covers_dir: &Path, cover: &str) -> Result<Option<String>, String
     Ok(Some(dest.to_string_lossy().to_string()))
 }
 
-/// Deletes cover files of `old` that are in the covers folder and that no
-/// remaining entry uses.
-fn remove_unused_covers(covers_dir: &Path, old: &Game, remaining: &[Game]) {
-    for cover in &old.covers {
-        let in_use = remaining.iter().any(|g| g.covers.contains(cover));
-        if !in_use && Path::new(cover).starts_with(covers_dir) {
-            let _ = fs::remove_file(cover);
-        }
+/// Deletes a cover file from the covers folder once nothing uses it.
+fn remove_cover_if_unused(covers_dir: &Path, lib: &Library, cover: &str) {
+    if Path::new(cover).starts_with(covers_dir) && !lib.cover_in_use(cover) {
+        let _ = fs::remove_file(cover);
     }
 }
 
@@ -253,6 +353,9 @@ fn main() {
             save_custom_game,
             delete_custom_game,
             toggle_favorite,
+            save_override,
+            reset_override,
+            set_hidden,
             launch_game,
             open_install_dir,
         ])

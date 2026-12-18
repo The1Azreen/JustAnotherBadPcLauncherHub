@@ -1,7 +1,7 @@
 //! The user's own data: custom entries and favourites, kept in `library.json`
 //! in the app data folder. Scanned games are not stored; they are rescanned.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -17,6 +17,54 @@ pub struct Library {
     pub favorites: BTreeSet<String>,
     #[serde(default)]
     pub settings: Settings,
+    /// Your changes to scanned games (and hiding of any game), by game id.
+    /// Kept apart from the scan so they survive every rescan.
+    #[serde(default)]
+    pub overrides: BTreeMap<String, Override>,
+}
+
+/// Changes to one game. `None` keeps what the scan found.
+#[derive(Serialize, Deserialize, Default, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Override {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub platform: Option<String>,
+    /// An https URL or a file in the app's covers folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes: Option<String>,
+}
+
+impl Override {
+    pub fn has_edits(&self) -> bool {
+        self.title.is_some() || self.platform.is_some() || self.cover.is_some() || self.notes.is_some()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        !self.hidden && !self.has_edits()
+    }
+
+    pub fn apply(&self, game: &mut Game) {
+        if let Some(t) = &self.title {
+            game.title = t.clone();
+        }
+        if let Some(p) = &self.platform {
+            game.platform = p.clone();
+        }
+        if let Some(n) = &self.notes {
+            game.notes = n.clone();
+        }
+        if let Some(c) = &self.cover {
+            game.covers.insert(0, c.clone());
+        }
+        game.hidden = self.hidden;
+        game.customized = self.has_edits();
+    }
 }
 
 /// Where to find games you own but have not installed.
@@ -45,6 +93,22 @@ fn yes() -> bool {
 }
 
 impl Library {
+    /// Applies favourites and overrides to games about to go to the page.
+    pub fn decorate(&self, games: &mut [Game]) {
+        for g in games {
+            g.favorite = self.favorites.contains(&g.id);
+            if let Some(o) = self.overrides.get(&g.id) {
+                o.apply(g);
+            }
+        }
+    }
+
+    /// Whether any custom game or override still uses this cover.
+    pub fn cover_in_use(&self, cover: &str) -> bool {
+        self.custom.iter().any(|g| g.covers.iter().any(|c| c == cover))
+            || self.overrides.values().any(|o| o.cover.as_deref() == Some(cover))
+    }
+
     /// Loads the library. A file that cannot be parsed is moved aside to
     /// `library.json.bak` rather than overwritten, so no entries are lost.
     pub fn load(path: &Path) -> Library {
@@ -71,5 +135,55 @@ impl Library {
         let text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
         fs::write(&tmp, text).map_err(|e| e.to_string())?;
         fs::rename(&tmp, path).map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Launch, Source};
+
+    fn game() -> Game {
+        Game {
+            id: "steam:1".into(),
+            source: Source::Steam,
+            title: "Original".into(),
+            platform: "PC".into(),
+            install_dir: None,
+            launch: Launch::None,
+            covers: vec!["https://example.com/a.jpg".into()],
+            notes: String::new(),
+            installed: true,
+            also_on: Vec::new(),
+            hidden: false,
+            customized: false,
+            favorite: false,
+        }
+    }
+
+    #[test]
+    fn override_changes_only_what_it_sets() {
+        let o = Override { platform: Some("Switch".into()), cover: Some("https://x/b.jpg".into()), ..Default::default() };
+        let mut g = game();
+        o.apply(&mut g);
+        assert_eq!(g.title, "Original");
+        assert_eq!(g.platform, "Switch");
+        assert_eq!(g.covers, ["https://x/b.jpg", "https://example.com/a.jpg"]);
+        assert!(g.customized && !g.hidden);
+    }
+
+    #[test]
+    fn hidden_alone_is_not_an_edit() {
+        let o = Override { hidden: true, ..Default::default() };
+        let mut g = game();
+        o.apply(&mut g);
+        assert!(g.hidden && !g.customized);
+        assert!(!o.is_empty() && Override::default().is_empty());
+    }
+
+    #[test]
+    fn library_without_overrides_still_loads() {
+        let lib: Library = serde_json::from_str(r#"{"custom":[],"favorites":["steam:1"]}"#).unwrap();
+        assert!(lib.overrides.is_empty() && lib.settings.use_galaxy);
     }
 }

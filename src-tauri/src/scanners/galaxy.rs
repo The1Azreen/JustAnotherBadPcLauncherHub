@@ -150,6 +150,8 @@ fn read_owned(path: &std::path::Path) -> Result<Vec<super::Owned>, rusqlite::Err
             notes: String::new(),
             installed: false,
             also_on: Vec::new(),
+            hidden: false,
+            customized: false,
             favorite: false,
         };
         games.push(super::Owned { game, aliases });

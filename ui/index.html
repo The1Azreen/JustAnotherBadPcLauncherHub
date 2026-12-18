@@ -71,6 +71,7 @@
     <div class="title"><span id="edit-heading">Add a game</span></div>
     <div class="content">
       <p class="error" id="edit-error" hidden></p>
+      <p class="hint" id="override-hint" hidden style="margin:0 0 10px"></p>
       <form class="edit" id="edit-form" autocomplete="off">
         <label for="f-title">Title</label>
         <input type="text" id="f-title" required>
@@ -86,8 +87,8 @@
           <option value="Other">
         </datalist>
 
-        <label for="f-kind">Launch with</label>
-        <select id="f-kind">
+        <label for="f-kind" data-custom-only>Launch with</label>
+        <select id="f-kind" data-custom-only>
           <option value="none">Nothing (catalogue only)</option>
           <option value="program">A program (.exe, emulator...)</option>
           <option value="uri">A link (URL or launcher link)</option>
