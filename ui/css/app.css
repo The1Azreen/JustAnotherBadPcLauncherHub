@@ -170,6 +170,11 @@
 .badge.src-xbox    { background: #9BE39B; }
 .badge.src-ea      { background: #FF9F9F; }
 .badge.src-galaxy  { background: #B471B0; }
+.badge.src-amazon  { background: #FFD27F; }
+.badge.src-battlenet { background: #8FC7FF; }
+.badge.src-rockstar  { background: #FFE66D; }
+.badge.src-riot    { background: #FF8A8A; }
+.badge.src-itch    { background: #FFA3A3; }
 
 /* ---------- Multi-select ---------- */
 

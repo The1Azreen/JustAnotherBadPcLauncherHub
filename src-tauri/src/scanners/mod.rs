@@ -6,12 +6,17 @@
 //! the Steam Web API, and are merged in by id: an installed copy always wins.
 
 pub mod achievements;
+mod amazon;
+mod battlenet;
 mod ea;
 pub mod emulators;
 mod epic;
 mod galaxy;
 mod gog;
+mod itch;
 pub mod steam;
+mod riot;
+mod rockstar;
 mod rom_art;
 mod steam_api;
 mod ubisoft;
@@ -33,6 +38,11 @@ const SCANNERS: &[(&str, Scanner)] = &[
     ("Ubisoft", ubisoft::scan),
     ("EA app", ea::scan),
     ("Xbox", xbox::scan),
+    ("Amazon Games", amazon::scan),
+    ("Battle.net", battlenet::scan),
+    ("Rockstar", rockstar::scan),
+    ("Riot", riot::scan),
+    ("itch", itch::scan),
 ];
 
 pub use galaxy::summary as galaxy_summary;
@@ -60,6 +70,7 @@ pub fn scan_all(settings: &Settings, emulators: &[emulators::Emulator], art_dir:
             Err(err) => warnings.push(format!("{name}: {err}")),
         }
     }
+    drop_same_folder(&mut games);
 
     let mut owned = Vec::new();
     if settings.use_galaxy {
@@ -135,6 +146,17 @@ fn merge_owned(games: &mut Vec<Game>, owned: Vec<Owned>) {
     }
 }
 
+/// A game bought on one store and run by its publisher's launcher (a Rockstar
+/// or EA game from Steam) can be listed by both, in one folder: the first
+/// scanner's entry, the store's, stays.
+fn drop_same_folder(games: &mut Vec<Game>) {
+    let mut seen = std::collections::HashSet::new();
+    games.retain(|g| match g.install_dir.as_deref() {
+        Some(dir) if !dir.is_empty() => seen.insert(dir.trim_end_matches(['\\', '/']).to_lowercase()),
+        _ => true,
+    });
+}
+
 /// A title reduced to lowercase letters and digits, so "Apex Legends™" and
 /// "APEX LEGENDS" match.
 fn title_key(title: &str) -> String {
@@ -144,6 +166,58 @@ fn title_key(title: &str) -> String {
 #[cfg(windows)]
 pub(crate) fn reg_string(hive: winreg::HKEY, path: &str, value: &str) -> Option<String> {
     winreg::RegKey::predef(hive).open_subkey(path).ok()?.get_value(value).ok()
+}
+
+/// A program's entry in Windows' list of installed programs.
+#[derive(Debug, Default, Clone)]
+pub(crate) struct Uninstall {
+    /// The registry key's own name, such as `Riot Game valorant.live`.
+    pub key: String,
+    pub name: String,
+    pub dir: String,
+    pub command: String,
+}
+
+/// Every uninstall entry, machine-wide (both registry views) and the user's own.
+#[cfg(windows)]
+pub(crate) fn uninstall_entries() -> Vec<Uninstall> {
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+    const PATH: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
+    const WOW: &str = r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall";
+    [(HKEY_LOCAL_MACHINE, WOW), (HKEY_LOCAL_MACHINE, PATH), (HKEY_CURRENT_USER, PATH)]
+        .into_iter()
+        .flat_map(|(hive, path)| reg_subkeys(hive, path))
+        .map(|(key, k)| {
+            let get = |v: &str| k.get_value::<String, _>(v).unwrap_or_default().trim().trim_matches('"').to_string();
+            Uninstall { key, name: get("DisplayName"), dir: get("InstallLocation"), command: k.get_value("UninstallString").unwrap_or_default() }
+        })
+        .collect()
+}
+
+#[cfg(not(windows))]
+pub(crate) fn uninstall_entries() -> Vec<Uninstall> {
+    Vec::new()
+}
+
+/// The program at the start of a command line, quoted or not.
+pub(crate) fn command_program(command: &str) -> String {
+    let c = command.trim();
+    match c.strip_prefix('"') {
+        Some(rest) => rest.split('"').next().unwrap_or_default().to_string(),
+        None => c.split_whitespace().next().unwrap_or_default().to_string(),
+    }
+}
+
+/// The value of `name=value` (or `name="value"`) in a command line, such as
+/// `--uid=fenris` with `name` `--uid`.
+pub(crate) fn command_arg(command: &str, name: &str) -> Option<String> {
+    let at = command.find(&format!("{name}="))? + name.len() + 1;
+    let rest = &command[at..];
+    let value = match rest.strip_prefix('"') {
+        Some(quoted) => quoted.split('"').next()?,
+        None => rest.split_whitespace().next()?,
+    };
+    (!value.is_empty()).then(|| value.to_string())
 }
 
 /// The subkeys of a registry key, by name; empty if the key does not exist.
@@ -182,3 +256,21 @@ mod tests {
 }
 
 
+
+#[cfg(test)]
+mod folder_tests {
+    use crate::model::{Game, Source};
+
+    #[test]
+    fn one_folder_keeps_the_first_launchers_entry() {
+        let game = |id: &str, source, dir: &str| Game { id: id.into(), source, install_dir: Some(dir.into()), ..Default::default() };
+        let mut games = vec![
+            game("steam:271590", Source::Steam, r"D:\SteamLibrary\steamapps\common\Grand Theft Auto V"),
+            game("rockstar:gta5", Source::Rockstar, r"D:\SteamLibrary\steamapps\common\grand theft auto v\"),
+            game("riot:valorant", Source::Riot, r"C:\Riot Games\VALORANT\live"),
+        ];
+        super::drop_same_folder(&mut games);
+        let ids: Vec<&str> = games.iter().map(|g| g.id.as_str()).collect();
+        assert_eq!(ids, ["steam:271590", "riot:valorant"]);
+    }
+}

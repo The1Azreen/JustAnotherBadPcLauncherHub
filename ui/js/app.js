@@ -7,7 +7,8 @@ const dialogApi = window.__TAURI__.dialog;
 
 const SOURCE_NAMES = {
   steam: "Steam", epic: "Epic", gog: "GOG", ubisoft: "Ubisoft", ea: "EA",
-  xbox: "Xbox", psn: "PlayStation", amazon: "Amazon", galaxy: "Galaxy", emulator: "Emulators", custom: "Custom",
+  xbox: "Xbox", psn: "PlayStation", amazon: "Amazon", battlenet: "Battle.net", rockstar: "Rockstar",
+  riot: "Riot", itch: "itch.io", galaxy: "Galaxy", emulator: "Emulators", custom: "Custom",
 };
 const sourceName = (s) => SOURCE_NAMES[s] || s;
 

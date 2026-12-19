@@ -23,9 +23,11 @@ that isn't.
 
 ## What it does
 
-- **Scans Steam, Epic, GOG, Ubisoft Connect, the EA app and the Xbox app**
-  for installed games, with cover art (Steam's own cache or CDN, Epic's
-  catalog cache, and GOG Galaxy's database for the rest). GOG games launch
+- **Scans Steam, Epic, GOG, Ubisoft Connect, the EA app, the Xbox app,
+  Amazon Games, Battle.net, the Rockstar Games Launcher, the Riot Client and
+  the itch app** for installed games, with cover art (Steam's own cache or
+  CDN, Epic's catalog cache, itch's covers, and GOG Galaxy's database for the
+  rest; Battle.net, Rockstar and Riot games get theirs from **Art...**). GOG games launch
   through Galaxy when it is installed, otherwise straight from their exe; Xbox
   games start the way the Start menu starts them. Installed EA and Xbox games
   share a card with the copy GOG Galaxy lists as owned.
@@ -206,5 +208,9 @@ installed copies can't be sent updates.
 
 Write `src-tauri/src/scanners/<name>.rs` with a `pub fn scan() -> Result<Vec<Game>, String>`
 (return an empty list when that launcher is not installed), then add it to
-`SCANNERS` in `scanners/mod.rs`. An installed game meets its owned entry by
+`SCANNERS` in `scanners/mod.rs`. A new store also needs a `Source` in
+`model.rs`, a name in `SOURCE_NAMES` (`ui/js/app.js`) and a badge colour in
+`ui/css/app.css`. `uninstall_entries()` in `scanners/mod.rs` lists Windows'
+installed programs, where many launchers leave everything needed. If two
+launchers list one folder, the first in `SCANNERS` keeps it. An installed game meets its owned entry by
 id, by GOG Galaxy's grouping, or by title on the same store.

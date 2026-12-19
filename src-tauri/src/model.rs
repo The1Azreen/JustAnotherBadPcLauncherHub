@@ -12,8 +12,13 @@ pub enum Source {
     Xbox,
     /// PlayStation Network, via GOG Galaxy.
     Psn,
-    /// Amazon Games / Prime Gaming, via GOG Galaxy.
+    /// Amazon Games / Prime Gaming: installed games from the Amazon Games
+    /// app, owned ones via GOG Galaxy.
     Amazon,
+    Battlenet,
+    Rockstar,
+    Riot,
+    Itch,
     /// Games added by hand in GOG Galaxy.
     Galaxy,
     /// ROMs and console games found in your emulators' folders.
