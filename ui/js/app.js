@@ -1195,6 +1195,8 @@ async function openAccounts() {
   $("#a-steam-profile").value = s.steamProfile;
   $("#a-sgdb-key").value = s.steamgriddbKey;
   $("#a-track-outside").checked = s.trackOutside;
+  $("#a-close-to-tray").checked = s.closeToTray;
+  $("#a-autostart").checked = await invoke("get_autostart");
   $("#accounts-error").hidden = true;
   $("#accounts-dialog").showModal();
 }
@@ -1207,6 +1209,7 @@ async function saveAccounts(e) {
     steamProfile: $("#a-steam-profile").value.trim(),
     steamgriddbKey: $("#a-sgdb-key").value.trim(),
     trackOutside: $("#a-track-outside").checked,
+    closeToTray: $("#a-close-to-tray").checked,
   };
   const err = $("#accounts-error");
   if (!!settings.steamApiKey !== !!settings.steamProfile) {
@@ -1216,6 +1219,8 @@ async function saveAccounts(e) {
   }
   try {
     await invoke("save_settings", { settings });
+    const autostart = $("#a-autostart").checked;
+    if (autostart !== await invoke("get_autostart")) await invoke("set_autostart", { on: autostart });
     state.trackOutside = settings.trackOutside;
     $("#accounts-dialog").close();
     await scan();
@@ -1436,6 +1441,9 @@ function init() {
   $("#sel-coll-remove").addEventListener("click", () => addSelectionToCollection(false));
   $("#statuses").replaceChildren(...STATUSES.map((s) => el("option", { value: s })));
   listenForSessions();
+  // The tray's menu: fullscreen mode, and games started from it.
+  window.__TAURI__.event.listen("enter-fullscreen", () => { if (!big.active) enterBig(); });
+  window.__TAURI__.event.listen("tray-status", ({ payload }) => setStatus(payload));
 
   $("#btn-select").addEventListener("click", () => setSelecting(!state.selecting));
   $("#sel-all").addEventListener("click", selectAllVisible);

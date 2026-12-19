@@ -275,7 +275,18 @@
           <input type="checkbox" id="a-track-outside">
           <span>Time installed games whenever they run, even when started from Steam, a shortcut or anywhere else</span>
         </label>
-        <p class="hint" style="grid-column:1/-1;margin-top:-4px">The hub times sessions while it's open. Emulated games are timed only when started here. To leave out a tool that runs all day, untick "Time when started elsewhere" on its page.</p>
+        <p class="hint" style="grid-column:1/-1;margin-top:-4px">The hub times sessions while it's running, including from the tray. Emulated games are timed only when started here. To leave out a tool that runs all day, untick "Time when started elsewhere" on its page.</p>
+
+        <p class="subtitle" style="grid-column:1/-1">Startup and tray</p>
+        <label class="check" style="grid-column:1/-1">
+          <input type="checkbox" id="a-autostart">
+          <span>Start with Windows, quietly in the tray</span>
+        </label>
+        <label class="check" style="grid-column:1/-1">
+          <input type="checkbox" id="a-close-to-tray">
+          <span>Closing the window keeps the hub running in the tray, still timing your games</span>
+        </label>
+        <p class="hint" style="grid-column:1/-1;margin-top:-4px">Click the tray icon to open the hub; right-click it for recently played games, or to quit.</p>
 
         <div class="buttons">
           <button type="button" class="button" id="accounts-cancel">Cancel</button>

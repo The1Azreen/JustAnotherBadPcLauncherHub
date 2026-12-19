@@ -58,7 +58,7 @@ that isn't.
   Fullscreen mode shows the banner behind the grid.
 - **Session tracking for every launcher**: an installed game is timed while
   anything from its install folder runs, whether you started it from the hub,
-  Steam, a desktop shortcut or anywhere else (while the hub is open). So EA,
+  Steam, a desktop shortcut or anywhere else (while the hub runs, in the tray too). So EA,
   Xbox, Epic and Ubisoft games get playtime too. A session a launcher already
   counts (Steam, GOG Galaxy) isn't added twice, and the card shows ▶ PLAYING
   meanwhile. Turn it off under **Settings**, or untick "Time when started
@@ -87,6 +87,12 @@ that isn't.
   played, installed, favourites and each platform, and a details sheet with
   Play. Open it with **🎮 Fullscreen mode**, F11, or Start on a controller;
   its menu can make the hub start in it.
+- **Tray icon and start with Windows**: closing the window keeps the hub in
+  the tray, still timing games you start anywhere. Click the icon to open it;
+  right-click for fullscreen mode, your recently played games (one click
+  plays) and Quit. Under **Settings**, the hub can start with Windows, quietly
+  in the tray, and closing can quit it instead. Opening the hub again brings
+  back the copy that's already running.
 
 ## Screenshots
 

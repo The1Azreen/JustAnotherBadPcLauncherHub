@@ -8,6 +8,7 @@ mod library;
 mod model;
 mod scanners;
 mod sessions;
+mod tray;
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -202,6 +203,7 @@ async fn scan_library(app: tauri::AppHandle, state: State<'_, AppState>) -> Resu
         }
     }
     *state.scanned.lock().unwrap() = result.games;
+    tray::refresh(&app);
     Ok(ScanView { games: all_games(&state), warnings: result.warnings })
 }
 
@@ -285,6 +287,7 @@ fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<(), S
         steam_profile: settings.steam_profile.trim().to_string(),
         steamgriddb_key: settings.steamgriddb_key.trim().to_string(),
         track_outside: settings.track_outside,
+        close_to_tray: settings.close_to_tray,
     };
     lib.save(&state.library_path)
 }
@@ -294,6 +297,58 @@ fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<(), S
 #[tauri::command]
 fn open_steam_key_page() -> Result<(), String> {
     launch::open_with_shell("https://steamcommunity.com/dev/apikey")
+}
+
+// ---------- Starting with Windows ----------
+
+/// The sign-in programs list, for this user only.
+const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+const RUN_NAME: &str = "Launcher Hub";
+
+/// What the sign-in entry runs: this program, straight to the tray.
+fn autostart_command() -> Result<String, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    Ok(format!("\"{}\" --tray", exe.display()))
+}
+
+/// Whether the hub starts when you sign in to Windows (this copy of it).
+#[tauri::command]
+fn get_autostart() -> bool {
+    #[cfg(windows)]
+    {
+        let key = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER).open_subkey(RUN_KEY);
+        let value: Option<String> = key.ok().and_then(|k| k.get_value(RUN_NAME).ok());
+        value.zip(autostart_command().ok()).is_some_and(|(v, ours)| v.eq_ignore_ascii_case(&ours))
+    }
+    #[cfg(not(windows))]
+    false
+}
+
+#[tauri::command]
+fn set_autostart(on: bool) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use winreg::enums::{HKEY_CURRENT_USER, KEY_SET_VALUE};
+        let (key, _) = winreg::RegKey::predef(HKEY_CURRENT_USER)
+            .create_subkey_with_flags(RUN_KEY, KEY_SET_VALUE)
+            .map_err(|e| format!("Couldn't open the sign-in programs list: {e}"))?;
+        if on {
+            key.set_value(RUN_NAME, &autostart_command()?)
+                .map_err(|e| format!("Couldn't add the hub to the sign-in programs: {e}"))?;
+        } else {
+            match key.delete_value(RUN_NAME) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(format!("Couldn't remove the hub from the sign-in programs: {e}")),
+            }
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = on;
+        Err("Starting with the system is only set up on Windows.".into())
+    }
 }
 
 /// Opens SteamGridDB's API key page in the browser (a fixed address).
@@ -653,31 +708,39 @@ fn toggle_favorite(state: State<'_, AppState>, id: String) -> Result<Vec<Game>, 
 /// launcher, times the session: "session-started" goes to the page once the
 /// game is seen running, "session-ended" when it has closed.
 #[tauri::command]
-fn launch_game(app: tauri::AppHandle, state: State<'_, AppState>, id: String) -> Result<(), String> {
-    let game = find_game(&state, &id)?;
+fn launch_game(app: tauri::AppHandle, id: String) -> Result<(), String> {
+    start_game(&app, &id).map(|_| ())
+}
+
+/// Starts a game, from the page or the tray; returns its title.
+fn start_game(app: &tauri::AppHandle, id: &str) -> Result<String, String> {
+    let state = app.state::<AppState>();
+    let game = find_game(&state, id)?;
     let child = launch::launch(&game.launch)?;
     if !game.installed {
-        return Ok(());
+        return Ok(game.title);
     }
     let start = now();
     {
         let mut lib = state.library.lock().unwrap();
-        lib.play_log.entry(id.clone()).or_default().last_played = start;
+        lib.play_log.entry(id.to_string()).or_default().last_played = start;
         lib.save(&state.library_path)?;
     }
+    tray::refresh(app);
     // Pressing Play again while a session runs doesn't start a second timer.
-    if state.playing.lock().unwrap().contains(&id) {
-        return Ok(());
+    if state.playing.lock().unwrap().contains(id) {
+        return Ok(game.title);
     }
-    let Some(watch) = sessions::Watch::new(&game, child) else { return Ok(()) };
-    state.playing.lock().unwrap().insert(id.clone());
+    let Some(watch) = sessions::Watch::new(&game, child) else { return Ok(game.title) };
+    state.playing.lock().unwrap().insert(id.to_string());
+    let (app, id) = (app.clone(), id.to_string());
     std::thread::spawn(move || {
         let minutes = watch.wait(|| {
             let _ = app.emit("session-started", &id);
         });
         finish_session(&app, &id, start, minutes.unwrap_or(0));
     });
-    Ok(())
+    Ok(game.title)
 }
 
 /// Saves a finished session, from either timer, and tells the page.
@@ -703,6 +766,7 @@ fn finish_session(app: &tauri::AppHandle, id: &str, start: i64, minutes: u64) {
         }
     }
     let _ = app.emit("session-ended", serde_json::json!({ "id": id, "minutes": minutes }));
+    tray::refresh(app);
 }
 
 /// Watches for installed games started outside the hub (from Steam, a
@@ -944,6 +1008,8 @@ fn remove_cover_if_unused(covers_dir: &Path, lib: &Library, cover: &str) {
 
 fn main() {
     tauri::Builder::default()
+        // First: a second copy only brings this one to the front, then quits.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| tray::show_main(app)))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
@@ -973,7 +1039,25 @@ fn main() {
             allow_steam_art(app.handle());
             let handle = app.handle().clone();
             std::thread::spawn(move || watch_outside_sessions(handle));
+            tray::create(app.handle())?;
+            // Started with Windows: stay in the tray until you open it.
+            if !std::env::args().any(|a| a == "--tray") {
+                tray::show_main(app.handle());
+            }
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Closing keeps the hub in the tray (timing games), unless you
+            // turned that off in Settings.
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                let state = window.app_handle().state::<AppState>();
+                let to_tray = state.library.lock().unwrap().settings.close_to_tray;
+                if to_tray {
+                    api.prevent_close();
+                    let _ = window.hide();
+                    let _ = window.app_handle().emit("hidden-to-tray", ());
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             cached_library,
@@ -993,6 +1077,8 @@ fn main() {
             bulk_update,
             launch_game,
             playing_now,
+            get_autostart,
+            set_autostart,
             set_untracked,
             playtime_history,
             check_update,

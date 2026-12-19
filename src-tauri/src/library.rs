@@ -169,11 +169,14 @@ pub struct Settings {
     /// Time installed games whenever they run, not only when started here.
     #[serde(default = "yes")]
     pub track_outside: bool,
+    /// Closing the window keeps the hub running in the tray.
+    #[serde(default = "yes")]
+    pub close_to_tray: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { use_galaxy: true, steam_api_key: String::new(), steam_profile: String::new(), steamgriddb_key: String::new(), track_outside: true }
+        Settings { use_galaxy: true, steam_api_key: String::new(), steam_profile: String::new(), steamgriddb_key: String::new(), track_outside: true, close_to_tray: true }
     }
 }
 
