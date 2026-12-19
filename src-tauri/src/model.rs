@@ -98,6 +98,9 @@ pub struct Game {
     /// Achievements unlocked of the game's total, where known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub achievements: Option<Progress>,
+    /// You asked not to time this game when it's started outside the hub.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub untracked: bool,
     /// Ids of your collections this game is in (filled in for the page).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub collections: Vec<String>,

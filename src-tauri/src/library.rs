@@ -93,6 +93,10 @@ impl PlayRecord {
 pub struct Override {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+    /// Don't time this game when it's started outside the hub (a tool that
+    /// runs all day, say). Like hidden, not an "edit".
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub untracked: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -120,7 +124,7 @@ impl Override {
     }
 
     pub fn is_empty(&self) -> bool {
-        !self.hidden && self.status.is_none() && !self.has_edits()
+        !self.hidden && !self.untracked && self.status.is_none() && !self.has_edits()
     }
 
     pub fn apply(&self, game: &mut Game) {
@@ -140,6 +144,7 @@ impl Override {
             game.banners.insert(0, b.clone());
         }
         game.hidden = self.hidden;
+        game.untracked = self.untracked;
         game.status = self.status.clone().unwrap_or_default();
         game.customized = self.has_edits();
     }
@@ -161,11 +166,14 @@ pub struct Settings {
     /// SteamGridDB API key, for browsing covers and banners.
     #[serde(default)]
     pub steamgriddb_key: String,
+    /// Time installed games whenever they run, not only when started here.
+    #[serde(default = "yes")]
+    pub track_outside: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { use_galaxy: true, steam_api_key: String::new(), steam_profile: String::new(), steamgriddb_key: String::new() }
+        Settings { use_galaxy: true, steam_api_key: String::new(), steam_profile: String::new(), steamgriddb_key: String::new(), track_outside: true }
     }
 }
 

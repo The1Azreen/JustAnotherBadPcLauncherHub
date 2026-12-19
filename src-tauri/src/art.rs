@@ -55,7 +55,7 @@ impl Client {
     pub fn new(key: &str) -> Result<Client, String> {
         let key = key.trim();
         if key.is_empty() {
-            return Err("Add a SteamGridDB API key under Accounts to browse art.".into());
+            return Err("Add a SteamGridDB API key under Settings to browse art.".into());
         }
         let agent = ureq::Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(20)))
@@ -73,7 +73,7 @@ impl Client {
         let mut resp = req.call().map_err(|e| format!("Couldn't reach SteamGridDB ({e})."))?;
         let status = resp.status().as_u16();
         let body: Envelope<T> = match status {
-            401 | 403 => return Err("SteamGridDB didn't accept the API key. Check it under Accounts.".into()),
+            401 | 403 => return Err("SteamGridDB didn't accept the API key. Check it under Settings.".into()),
             429 => return Err("SteamGridDB is limiting requests. Try again in a minute.".into()),
             _ => resp.body_mut().read_json().map_err(|_| format!("SteamGridDB answered with HTTP {status}."))?,
         };
@@ -162,6 +162,6 @@ mod tests {
 
     #[test]
     fn a_missing_key_asks_for_one() {
-        assert!(Client::new("  ").err().unwrap().contains("Accounts"));
+        assert!(Client::new("  ").err().unwrap().contains("Settings"));
     }
 }

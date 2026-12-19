@@ -48,6 +48,8 @@ const state = {
   games: [],
   /** Your collections: { id, name, games }. */
   collections: [],
+  /** Whether games started outside the hub are timed (a setting). */
+  trackOutside: true,
   /** Ids of games running now, whose sessions the hub is timing. */
   playing: new Set(),
   warnings: [],
@@ -324,7 +326,7 @@ function finishGrid(games) {
       ? "This collection is empty. Add games from a game's page, or pick several with Select and use Add to."
       : state.games.length
       ? "No games match. Try another filter or search."
-      : "No games found yet. Install some games and press Rescan, link your accounts under Accounts, or add your own with + Add a game (console games welcome).";
+      : "No games found yet. Install some games and press Rescan, link your accounts under Settings, or add your own with + Add a game (console games welcome).";
   }
 
   const label = state.filter.kind === "all" ? "Library"
@@ -891,6 +893,19 @@ function openDetails(id) {
           text: `${fmtPlaytime(g.timedMinutes).replace(" played", "")} timed by the hub`,
         }),
         g.lastPlayed && el("p", { class: "stat", text: `Last played ${fmtAgo(g.lastPlayed)}` }),
+        state.trackOutside && g.installed && g.source !== "emulator" && el("label", {
+          class: "check track-toggle",
+          title: "Time this game when it runs, even if it wasn't started from the hub. Untick it for tools that run all day.",
+        },
+          el("input", {
+            type: "checkbox", checked: !g.untracked,
+            onchange: async (e) => {
+              await update("set_untracked", { id: g.id, untracked: !e.target.checked }).catch((err) => alert(err));
+              setStatus(e.target.checked ? `${g.title} is timed whenever it runs.` : `${g.title} is timed only when started from the hub.`);
+            },
+          }),
+          el("span", { text: "Time when started elsewhere" }),
+        ),
       ),
       el("div", {},
         el("h2", { text: g.title }),
@@ -1179,6 +1194,7 @@ async function openAccounts() {
   $("#a-steam-key").value = s.steamApiKey;
   $("#a-steam-profile").value = s.steamProfile;
   $("#a-sgdb-key").value = s.steamgriddbKey;
+  $("#a-track-outside").checked = s.trackOutside;
   $("#accounts-error").hidden = true;
   $("#accounts-dialog").showModal();
 }
@@ -1190,6 +1206,7 @@ async function saveAccounts(e) {
     steamApiKey: $("#a-steam-key").value.trim(),
     steamProfile: $("#a-steam-profile").value.trim(),
     steamgriddbKey: $("#a-sgdb-key").value.trim(),
+    trackOutside: $("#a-track-outside").checked,
   };
   const err = $("#accounts-error");
   if (!!settings.steamApiKey !== !!settings.steamProfile) {
@@ -1199,6 +1216,7 @@ async function saveAccounts(e) {
   }
   try {
     await invoke("save_settings", { settings });
+    state.trackOutside = settings.trackOutside;
     $("#accounts-dialog").close();
     await scan();
   } catch (e2) {
@@ -1467,6 +1485,7 @@ function init() {
 /** Shows last launch's library at once, then rescans in the background. */
 async function start() {
   state.collections = await invoke("list_collections").catch(() => []);
+  state.trackOutside = (await invoke("get_settings").catch(() => ({ trackOutside: true }))).trackOutside;
   try {
     const cached = await invoke("cached_library");
     if (cached) {

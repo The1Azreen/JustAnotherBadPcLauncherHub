@@ -284,6 +284,7 @@ fn save_settings(state: State<'_, AppState>, settings: Settings) -> Result<(), S
         steam_api_key: settings.steam_api_key.trim().to_string(),
         steam_profile: settings.steam_profile.trim().to_string(),
         steamgriddb_key: settings.steamgriddb_key.trim().to_string(),
+        track_outside: settings.track_outside,
     };
     lib.save(&state.library_path)
 }
@@ -554,7 +555,7 @@ fn reset_override(state: State<'_, AppState>, id: String) -> Result<Vec<Game>, S
         let mut lib = state.library.lock().unwrap();
         if let Some(o) = lib.overrides.get(&id).cloned() {
             // Hidden and the completion status are yours, not the launcher's details.
-            let kept = Override { hidden: o.hidden, status: o.status.clone(), ..Default::default() };
+            let kept = Override { hidden: o.hidden, untracked: o.untracked, status: o.status.clone(), ..Default::default() };
             if kept.is_empty() {
                 lib.overrides.remove(&id);
             } else {
@@ -674,30 +675,89 @@ fn launch_game(app: tauri::AppHandle, state: State<'_, AppState>, id: String) ->
         let minutes = watch.wait(|| {
             let _ = app.emit("session-started", &id);
         });
-        let state = app.state::<AppState>();
-        state.playing.lock().unwrap().remove(&id);
-        let minutes = minutes.unwrap_or(0);
-        if minutes > 0 {
-            let mut lib = state.library.lock().unwrap();
-            let record: &mut PlayRecord = lib.play_log.entry(id.clone()).or_default();
-            record.sessions.push(Session { start, end: now(), minutes });
-            record.last_played = record.last_played.max(start);
-            if let Err(e) = lib.save(&state.library_path) {
-                eprintln!("could not save the session of {id}: {e}");
-            }
-            drop(lib);
-            // A launcher that keeps playtime shows this session as growth at
-            // the next scan; the rest go in the history now.
-            let launcher_counts = state.scanned.lock().unwrap().iter().any(|g| g.id == id && g.playtime_minutes > 0);
-            if !launcher_counts {
-                let mut history = state.history.lock().unwrap();
-                history.record_session(&id, start, minutes);
-                let _ = history.save(&state.history_path);
-            }
-        }
-        let _ = app.emit("session-ended", serde_json::json!({ "id": id, "minutes": minutes }));
+        finish_session(&app, &id, start, minutes.unwrap_or(0));
     });
     Ok(())
+}
+
+/// Saves a finished session, from either timer, and tells the page.
+fn finish_session(app: &tauri::AppHandle, id: &str, start: i64, minutes: u64) {
+    let state = app.state::<AppState>();
+    state.playing.lock().unwrap().remove(id);
+    if minutes > 0 {
+        let mut lib = state.library.lock().unwrap();
+        let record: &mut PlayRecord = lib.play_log.entry(id.to_string()).or_default();
+        record.sessions.push(Session { start, end: now(), minutes });
+        record.last_played = record.last_played.max(start);
+        if let Err(e) = lib.save(&state.library_path) {
+            eprintln!("could not save the session of {id}: {e}");
+        }
+        drop(lib);
+        // A launcher that keeps playtime shows this session as growth at
+        // the next scan; the rest go in the history now.
+        let launcher_counts = state.scanned.lock().unwrap().iter().any(|g| g.id == id && g.playtime_minutes > 0);
+        if !launcher_counts {
+            let mut history = state.history.lock().unwrap();
+            history.record_session(id, start, minutes);
+            let _ = history.save(&state.history_path);
+        }
+    }
+    let _ = app.emit("session-ended", serde_json::json!({ "id": id, "minutes": minutes }));
+}
+
+/// Watches for installed games started outside the hub (from Steam, a
+/// desktop shortcut...) and times them like the hub's own launches.
+fn watch_outside_sessions(app: tauri::AppHandle) {
+    use std::time::{Duration, Instant};
+    const CHECK: Duration = Duration::from_secs(5);
+    const REINDEX: Duration = Duration::from_secs(60);
+    let mut tracker = sessions::Tracker::default();
+    let mut index: Option<(sessions::Index, Instant)> = None;
+    let mut last = Instant::now();
+    loop {
+        std::thread::sleep(CHECK);
+        let state = app.state::<AppState>();
+        let now = Instant::now();
+        let step = now - last;
+        last = now;
+        let enabled = state.library.lock().unwrap().settings.track_outside;
+        let events = if enabled {
+            // Rebuilt now and then, so new installs and "don't time this" count.
+            if index.as_ref().is_none_or(|(i, built)| i.is_empty() || now - *built > REINDEX) {
+                index = Some((sessions::Index::build(&all_games(&state)), now));
+            }
+            let running = index.as_ref().map(|(i, _)| i.running()).unwrap_or_default();
+            let playing = state.playing.lock().unwrap().clone();
+            tracker.tick(&running, |id| playing.contains(id), now, step, crate::now())
+        } else {
+            index = None;
+            tracker.end_all()
+        };
+        for event in events {
+            match event {
+                sessions::Event::Started(id) => {
+                    state.playing.lock().unwrap().insert(id.clone());
+                    let _ = app.emit("session-started", &id);
+                }
+                sessions::Event::Ended { id, start, minutes } => finish_session(&app, &id, start, minutes),
+            }
+        }
+    }
+}
+
+/// Stops (or resumes) timing a game when it's started outside the hub.
+#[tauri::command]
+fn set_untracked(state: State<'_, AppState>, id: String, untracked: bool) -> Result<Vec<Game>, String> {
+    {
+        let mut lib = state.library.lock().unwrap();
+        let entry = lib.overrides.entry(id.clone()).or_default();
+        entry.untracked = untracked;
+        if entry.is_empty() {
+            lib.overrides.remove(&id);
+        }
+        lib.save(&state.library_path)?;
+    }
+    Ok(all_games(&state))
 }
 
 // ---------- Updates ----------
@@ -911,6 +971,8 @@ fn main() {
             });
             // Cached games may show Steam's local art before the first scan.
             allow_steam_art(app.handle());
+            let handle = app.handle().clone();
+            std::thread::spawn(move || watch_outside_sessions(handle));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -931,6 +993,7 @@ fn main() {
             bulk_update,
             launch_game,
             playing_now,
+            set_untracked,
             playtime_history,
             check_update,
             open_sgdb_key_page,

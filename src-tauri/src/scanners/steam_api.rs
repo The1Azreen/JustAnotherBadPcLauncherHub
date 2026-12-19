@@ -28,7 +28,7 @@ fn call<T: for<'de> Deserialize<'de>>(agent: &ureq::Agent, url: &str, query: &[(
     let mut resp = req.call().map_err(|e| format!("could not reach Steam ({e})"))?;
     match resp.status().as_u16() {
         200 => {}
-        401 | 403 => return Err("Steam rejected the Web API key; check it in Accounts".into()),
+        401 | 403 => return Err("Steam rejected the Web API key; check it in Settings".into()),
         429 => return Err("Steam is rate-limiting requests; try again in a minute".into()),
         code => return Err(format!("Steam answered with HTTP {code}")),
     }

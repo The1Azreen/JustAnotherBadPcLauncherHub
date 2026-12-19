@@ -532,3 +532,6 @@ form.edit [hidden], .content [hidden] { display: none; }
 .art-grid > p { grid-column: 1 / -1; margin: 6px 0; }
 .art-credit { font-size: 13px; }
 .art-site { color: var(--lilith-inner-color); }
+
+.details .track-toggle { margin-top: 10px; font-size: 13px; color: #b9addb; }
+.details .track-toggle input { margin-top: 2px; }

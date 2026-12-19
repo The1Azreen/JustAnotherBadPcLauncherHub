@@ -30,7 +30,7 @@
           <div class="actions">
             <button class="button primary" id="btn-update" hidden></button>
             <button class="button primary" id="btn-add">+ Add a game</button>
-            <button class="button" id="btn-accounts">Accounts...</button>
+            <button class="button" id="btn-accounts">Settings...</button>
             <button class="button" id="btn-emulators">Emulators...</button>
             <button class="button" id="btn-big" title="For playing from the couch with a controller (F11, or Start on a controller)">🎮 Fullscreen mode</button>
             <button class="button" id="btn-rescan">Rescan launchers</button>
@@ -239,9 +239,9 @@
     </div>
   </dialog>
 
-  <!-- Accounts: where owned-but-not-installed games come from -->
+  <!-- Settings: accounts, art and play tracking -->
   <dialog class="window" id="accounts-dialog">
-    <div class="title"><span>Accounts</span></div>
+    <div class="title"><span>Settings</span></div>
     <div class="content">
       <p class="error" id="accounts-error" hidden></p>
       <form class="edit" id="accounts-form" autocomplete="off">
@@ -269,6 +269,13 @@
           <button type="button" class="button" id="sgdb-key-page">Get a key...</button>
         </div>
         <p class="hint" style="grid-column:1/-1">Lets you pick covers and banners from SteamGridDB's community art, under Art... on a game's page. A free account gives you a key.</p>
+
+        <p class="subtitle" style="grid-column:1/-1">Play tracking</p>
+        <label class="check" style="grid-column:1/-1">
+          <input type="checkbox" id="a-track-outside">
+          <span>Time installed games whenever they run, even when started from Steam, a shortcut or anywhere else</span>
+        </label>
+        <p class="hint" style="grid-column:1/-1;margin-top:-4px">The hub times sessions while it's open. Emulated games are timed only when started here. To leave out a tool that runs all day, untick "Time when started elsewhere" on its page.</p>
 
         <div class="buttons">
           <button type="button" class="button" id="accounts-cancel">Cancel</button>

@@ -3,12 +3,12 @@
 //! watches the game's own folder instead: the session runs while any process
 //! started from that folder is alive.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::time::{Duration, Instant};
 
-use crate::model::{Game, Launch};
+use crate::model::{Game, Launch, Source};
 
 /// How often the running processes are checked.
 const POLL: Duration = Duration::from_secs(3);
@@ -35,13 +35,7 @@ impl Watch {
     /// What to watch for this launch, or `None` when the hub can't tell
     /// when the game runs (a launcher link with no install folder).
     pub fn new(game: &Game, child: Option<Child>) -> Option<Watch> {
-        // An emulated game's folder holds its ROMs: the emulator's own folder
-        // is where the processes come from.
-        let folder = match &game.launch {
-            Launch::Program { path, .. } => Path::new(path).parent().map(Path::to_path_buf),
-            _ => game.install_dir.as_deref().map(PathBuf::from),
-        }
-        .filter(|f| game_folder(f));
+        let folder = watch_folder(game);
         if folder.is_none() && child.is_none() {
             return None;
         }
@@ -96,6 +90,132 @@ impl Watch {
             std::thread::sleep(POLL);
         }
         Some((played.as_secs() + 30) / 60)
+    }
+}
+
+/// The folder a game's processes run from: its install folder. A program's
+/// own folder stands in only where that's the game: an emulated game (whose
+/// install folder holds its ROMs) or a custom entry without one. A store
+/// game started through its launcher's program (GOG's GalaxyClient.exe)
+/// keeps its install folder, never the launcher's.
+fn watch_folder(game: &Game) -> Option<PathBuf> {
+    let program = || match &game.launch {
+        Launch::Program { path, .. } => Path::new(path).parent().map(Path::to_path_buf),
+        _ => None,
+    };
+    let folder = if game.source == Source::Emulator {
+        program()
+    } else {
+        game.install_dir.as_deref().map(PathBuf::from).or_else(program)
+    };
+    folder.filter(|f| game_folder(f))
+}
+
+/// Which installed game each running program belongs to, by folder, for
+/// noticing games started outside the hub.
+pub struct Index {
+    /// (normalized folder, game id), deepest folders first, so a game
+    /// installed inside another's folder claims its own programs.
+    folders: Vec<(String, String)>,
+}
+
+impl Index {
+    /// Leaves out emulated games (one emulator plays many of them), games
+    /// you asked not to time, and folders two games share.
+    pub fn build(games: &[Game]) -> Index {
+        let mut by_folder: HashMap<String, Option<String>> = HashMap::new();
+        for g in games.iter().filter(|g| g.installed && !g.untracked && g.source != Source::Emulator) {
+            if let Some(f) = watch_folder(g) {
+                by_folder
+                    .entry(normalize(&f.to_string_lossy()))
+                    .and_modify(|owner| *owner = None)
+                    .or_insert_with(|| Some(g.id.clone()));
+            }
+        }
+        let mut folders: Vec<(String, String)> = by_folder.into_iter().filter_map(|(f, id)| Some((f, id?))).collect();
+        folders.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.0.cmp(&b.0)));
+        Index { folders }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.folders.is_empty()
+    }
+
+    fn owner(&self, path: &str) -> Option<&str> {
+        self.folders.iter().find(|(f, _)| path.starts_with(f.as_str())).map(|(_, id)| id.as_str())
+    }
+
+    /// Ids of the games with a program running right now.
+    pub fn running(&self) -> HashSet<String> {
+        if self.folders.is_empty() {
+            return HashSet::new();
+        }
+        processes().iter().filter_map(|p| p.path.as_deref().and_then(|path| self.owner(path))).map(str::to_string).collect()
+    }
+}
+
+/// Sessions of games started outside the hub, fed what's running on each check.
+#[derive(Default)]
+pub struct Tracker {
+    active: HashMap<String, Active>,
+}
+
+struct Active {
+    /// Unix seconds when the game was first seen.
+    start: i64,
+    played: Duration,
+    last_seen: Instant,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Event {
+    Started(String),
+    Ended { id: String, start: i64, minutes: u64 },
+}
+
+impl Tracker {
+    /// One check. `elsewhere(id)` says another timer (a launch from the hub)
+    /// already has that game. `step` is the time since the last check.
+    pub fn tick(
+        &mut self,
+        running: &HashSet<String>,
+        elsewhere: impl Fn(&str) -> bool,
+        now: Instant,
+        step: Duration,
+        unix: i64,
+    ) -> Vec<Event> {
+        let mut events = Vec::new();
+        for id in running {
+            match self.active.get_mut(id) {
+                Some(a) => {
+                    // Time while the PC slept isn't play.
+                    if step <= MAX_STEP && now - a.last_seen <= MAX_STEP {
+                        a.played += step;
+                    }
+                    a.last_seen = now;
+                }
+                None if !elsewhere(id) => {
+                    self.active.insert(id.clone(), Active { start: unix, played: Duration::ZERO, last_seen: now });
+                    events.push(Event::Started(id.clone()));
+                }
+                None => {}
+            }
+        }
+        let gone: Vec<String> =
+            self.active.iter().filter(|(_, a)| now - a.last_seen > GRACE).map(|(id, _)| id.clone()).collect();
+        for id in gone {
+            let a = self.active.remove(&id).expect("listed above");
+            events.push(Event::Ended { id, start: a.start, minutes: (a.played.as_secs() + 30) / 60 });
+        }
+        events
+    }
+
+    /// Ends every session now, as when tracking is switched off.
+    pub fn end_all(&mut self) -> Vec<Event> {
+        self.active
+            .drain()
+            .map(|(id, a)| Event::Ended { id, start: a.start, minutes: (a.played.as_secs() + 30) / 60 })
+            .collect()
     }
 }
 
@@ -237,6 +357,78 @@ mod tests {
         assert!(!game_folder(Path::new(r"C:\Program Files")));
         assert!(!game_folder(Path::new(r"C:\")));
         assert!(game_folder(&std::env::current_dir().unwrap()));
+    }
+
+    #[test]
+    fn a_launcher_program_never_stands_for_the_game() {
+        let here = std::env::current_dir().unwrap();
+        let src = here.join("src");
+        let launcher = here.join("icons").join("launcher.exe"); // only its folder matters
+        let galaxy_game = Game {
+            source: Source::Gog,
+            install_dir: Some(src.to_string_lossy().to_string()),
+            launch: Launch::Program { path: launcher.to_string_lossy().to_string(), args: String::new(), cwd: String::new() },
+            ..Default::default()
+        };
+        assert_eq!(watch_folder(&galaxy_game), Some(src.clone()));
+        // An emulated game: the emulator's folder, not the ROMs'.
+        let emulated = Game { source: Source::Emulator, ..galaxy_game.clone() };
+        assert_eq!(watch_folder(&emulated), Some(here.join("icons")));
+        // A custom program with no install folder: its own folder.
+        let custom = Game { source: Source::Custom, install_dir: None, ..galaxy_game };
+        assert_eq!(watch_folder(&custom), Some(here.join("icons")));
+    }
+
+    #[test]
+    fn the_deepest_folder_owns_a_program() {
+        let index = Index {
+            folders: vec![
+                (normalize(r"D:\Games\Big Game\Mods\Tool"), "tool".into()),
+                (normalize(r"D:\Games\Big Game"), "big".into()),
+            ],
+        };
+        assert_eq!(index.owner(r"d:\games\big game\bin\game.exe"), Some("big"));
+        assert_eq!(index.owner(r"d:\games\big game\mods\tool\tool.exe"), Some("tool"));
+        assert_eq!(index.owner(r"d:\games\big game 2\game.exe"), None);
+    }
+
+    #[test]
+    fn shared_and_untracked_folders_are_left_out() {
+        let dir = std::env::current_dir().unwrap().to_string_lossy().to_string();
+        let game = |id: &str, untracked: bool| Game {
+            id: id.into(),
+            installed: true,
+            untracked,
+            install_dir: Some(dir.clone()),
+            launch: Launch::Uri { uri: "x://".into() },
+            ..Default::default()
+        };
+        assert_eq!(Index::build(&[game("a", false)]).folders.len(), 1);
+        assert!(Index::build(&[game("a", false), game("b", false)]).folders.is_empty());
+        assert!(Index::build(&[game("a", true)]).folders.is_empty());
+    }
+
+    #[test]
+    fn a_session_runs_from_first_sight_until_the_game_is_gone() {
+        let mut t = Tracker::default();
+        let t0 = Instant::now();
+        let step = Duration::from_secs(5);
+        let on = |ids: &[&str]| ids.iter().map(|s| s.to_string()).collect::<HashSet<_>>();
+        let none = |_: &str| false;
+
+        assert_eq!(t.tick(&on(&["a"]), none, t0, step, 1_000), [Event::Started("a".into())]);
+        // A game the hub launched is its own timer's.
+        assert!(t.tick(&on(&["a", "b"]), |id| id == "b", t0 + step, step, 1_005).is_empty());
+        let mut now = t0 + step;
+        for _ in 0..24 {
+            now += step;
+            t.tick(&on(&["a"]), none, now, step, 0);
+        }
+        // Gone, but within the grace period: still running.
+        now += step;
+        assert!(t.tick(&on(&[]), none, now, step, 0).is_empty());
+        now += GRACE;
+        assert_eq!(t.tick(&on(&[]), none, now, step, 0), [Event::Ended { id: "a".into(), start: 1_000, minutes: 2 }]);
     }
 
     #[test]

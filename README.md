@@ -32,7 +32,7 @@ that isn't.
 - **Every game you own, installed or not.** Games on the accounts linked in
   GOG Galaxy (GOG, Epic, PlayStation, Xbox, Amazon, Ubisoft, EA) come from
   Galaxy's local database; Steam games come from the official Steam Web API
-  with your own key (set both up under **Accounts...**). Owned games show
+  with your own key (set both up under **Settings...**). Owned games show
   faded, with a button that installs them through Steam or opens them in
   Galaxy. Copies of one game on several stores share one card, and an
   installed copy always wins.
@@ -54,12 +54,16 @@ that isn't.
 - **Covers and banners**: game pages open with a wide banner (Steam's and
   GOG Galaxy's own art, for almost every game). **Art...** on a game's page
   picks another cover or banner from [SteamGridDB](https://www.steamgriddb.com)'s
-  community art (add a free API key under **Accounts**) or from an image file.
+  community art (add a free API key under **Settings**) or from an image file.
   Fullscreen mode shows the banner behind the grid.
-- **Session tracking for every launcher**: a game started from the hub is
-  timed while anything from its install folder runs, so EA, Xbox, Epic and
-  Ubisoft games get playtime too. A session a launcher already counts (Steam,
-  GOG Galaxy) isn't added twice. Its card shows ▶ PLAYING meanwhile.
+- **Session tracking for every launcher**: an installed game is timed while
+  anything from its install folder runs, whether you started it from the hub,
+  Steam, a desktop shortcut or anywhere else (while the hub is open). So EA,
+  Xbox, Epic and Ubisoft games get playtime too. A session a launcher already
+  counts (Steam, GOG Galaxy) isn't added twice, and the card shows ▶ PLAYING
+  meanwhile. Turn it off under **Settings**, or untick "Time when started
+  elsewhere" on the page of a tool that runs all day. Emulated games are
+  timed only when started from the hub.
 - **Achievements**: progress on each game's page, and the full list with
   icons, unlock dates and how rare each one is. Steam's come from its files
   on this PC; Xbox, EA, GOG and PlayStation ones from GOG Galaxy, for the
